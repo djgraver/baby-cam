@@ -69,6 +69,17 @@ $RUN_USER ALL=(root) NOPASSWD: $(command -v systemctl) restart babycam babycam-g
 SUDO
 chmod 440 /etc/sudoers.d/babycam
 
+# Open the app (8080) and video (8555) ports to the home network if a firewall is on.
+if command -v ufw >/dev/null && ufw status | grep -q "Status: active"; then
+  NET=$(ip -4 route | awk '/proto kernel/ && /src/ {print $1; exit}')
+  ufw allow from "${NET:-192.168.0.0/16}" to any port 8080 proto tcp >/dev/null
+  ufw allow from "${NET:-192.168.0.0/16}" to any port 8555 >/dev/null
+  echo "Firewall: opened 8080 and 8555 to ${NET:-192.168.0.0/16}"
+elif command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
+  firewall-cmd -q --permanent --add-port=8080/tcp --add-port=8555/tcp --add-port=8555/udp && firewall-cmd -q --reload
+  echo "Firewall: opened 8080 and 8555"
+fi
+
 systemctl daemon-reload
 systemctl enable babycam-go2rtc babycam >/dev/null
 systemctl restart babycam-go2rtc babycam
