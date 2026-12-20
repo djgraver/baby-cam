@@ -7,13 +7,21 @@
 <meta name="apple-mobile-web-app-title" content="Baby Cam">
 <link rel="apple-touch-icon" href="docs/icon-180.png">
 <link rel="icon" href="docs/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <title>Baby Cam</title>
 <script>
   // Launcher: the camera app runs on the home PC, so jump straight to it.
   // (An https page can't embed an http one, but it can navigate to it.)
   // Change this if the PC's address changes.
   var HOME = "http://192.168.1.232:8080/";
-  location.replace(HOME);
+  // Register the service worker first (it's what makes the page installable), then jump.
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
+  // Opened from the home screen: jump straight to the cam. In a normal browser tab,
+  // stay here so you can install it (the redirect would hide the browser's install option).
+  var installed = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  if (installed) location.replace(HOME);
 </script>
 <style>
   html,body{margin:0;height:100%;background:#000;color:#fff;font:16px/1.4 system-ui,-apple-system,sans-serif}
@@ -23,9 +31,10 @@
 </head>
 <body>
 <main>
-  <p>Opening Baby Cam…</p>
-  <p><a id="go" href="http://192.168.1.232:8080/">Tap here if nothing happens</a></p>
-  <p style="opacity:.6">Only works on home Wi-Fi.</p>
+  <p style="font-size:20px">Baby Cam</p>
+  <p><a id="go" href="http://192.168.1.232:8080/">Open the camera</a></p>
+  <p style="opacity:.7">Install for one-tap access:<br>iPhone: Share &rsaquo; Add to Home Screen<br>Android: &#8942; &rsaquo; Install app</p>
+  <p style="opacity:.5">Works on home Wi-Fi only.</p>
 </main>
 </body>
 </html>
