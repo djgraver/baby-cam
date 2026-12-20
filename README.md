@@ -1,10 +1,10 @@
-# Baby Cam (v2)
+# Baby Cam (v3)
 
 A one-screen phone app for the Maxi-Cosi CS09S, for use on home Wi-Fi. It shows live video and has sound on/off, night mode on/off, and pan/tilt (hold an arrow to move). Nothing else.
 
 ```
-phone (home Wi-Fi) ──http://PC:8080──▶ helper/app.py ──Tuya LAN: night mode, pan/tilt──▶ camera
-                   ◀──WebRTC video──── go2rtc ◀──────────RTSP─────────────────────────── 192.168.1.39
+phone (home Wi-Fi) ──http://PC:8080──▶ helper/app.py ──Tuya LAN: night mode, pan/tilt──▶ camera 192.168.1.39
+                   ◀──WebRTC video──── go2rtc ◀──── Tuya cloud (WebRTC) ◀─────────────── camera
 ```
 
 A phone browser can't talk to the camera directly, so a small helper runs on the home PC. **go2rtc** turns the camera feed into WebRTC, and **helper/app.py** serves the app, sends the camera commands, and proxies the WebRTC handshake.
@@ -12,7 +12,8 @@ A phone browser can't talk to the camera directly, so a small helper runs on the
 ## Repo layout
 
 - `web/`: the app (one HTML file, manifest, icons)
-- `helper/app.py`: helper server, plus the `dps` and `onvif-on` tools
+- `helper/app.py`: helper server, plus the `dps` tool
+- `helper/tuya_key.py`: prints the camera's device ID and local key from your Tuya Smart account
 - `go2rtc.yaml`: video source and WebRTC settings
 - `.env.example`: copy it to `.env` (git-ignored; holds the camera key)
 - `install-linux.sh`: one-time install as systemd services, running from this checkout
@@ -26,28 +27,30 @@ cp .env.example .env
 python3 -m venv .venv && .venv/bin/pip install -r helper/requirements.txt
 ```
 
-### 1. Device ID and local key
+The CS09S has no local video stream (no RTSP/ONVIF; only port 6668 for control), so the video comes through Tuya's cloud. go2rtc can only log in with a **Tuya Smart** app account, not a Maxi-Cosi one.
 
-The camera is a rebadged Tuya device. Get its `devId` and `localKey` with the community login tool from [NicolaiVdS/maxicosi](https://github.com/NicolaiVdS/maxicosi) (`tools/login_test.py`). It logs in the way the Maxi-Cosi app does. It's unofficial code that takes your Maxi-Cosi password, so read it before you run it.
+### 1. Move the camera to the Tuya Smart app
+
+1. In the Maxi-Cosi app, remove the camera.
+2. Install **Tuya Smart** (not Smart Life) and create an account with email and password.
+3. Reset the camera (hold its reset button until it beeps or the light flashes), then in Tuya Smart choose **Add device > Cameras > Smart Camera** and follow the QR-code pairing.
+
+The camera disappears from the Maxi-Cosi app. Tuya Smart works as a backup viewer.
+
+### 2. Device ID, local key and login
 
 ```
 .venv/bin/pip install requests cryptography
-.venv/bin/python login_test.py      # email, password, country calling code
+.venv/bin/python helper/tuya_key.py
 ```
 
-Put the values in `.env` as `TUYA_DEVICE_ID` and `TUYA_LOCAL_KEY`. The key changes if the camera is re-paired or reset.
-
-### 2. Turn on the camera's local RTSP stream
-
-On this camera, datapoint 253 is the ONVIF password and 255 switches ONVIF on:
+It logs in the same way go2rtc does and prints `TUYA_DEVICE_ID`, `TUYA_LOCAL_KEY` and `TUYA_HOST`. Put those values in `.env`, along with your Tuya Smart `TUYA_EMAIL` and `TUYA_PASSWORD`, which go2rtc uses for the video. Then check the controls:
 
 ```
-set -a; . ./.env; set +a
-.venv/bin/python helper/app.py onvif-on 'SomePassword123'
-.venv/bin/python helper/app.py dps      # lists every datapoint
+bash -c 'set -a; . ./.env; set +a; .venv/bin/python helper/app.py dps'
 ```
 
-Put the password in `.env` as `ONVIF_PASS`. The defaults are standard Tuya values: night vision on 108 (`"1"` off, `"2"` on), pan/tilt on 119 (`"0"` up, `"2"` right, `"4"` down, `"6"` left) and stop on 116. If `dps` shows different ones, override them in `.env`.
+The camera speaks Tuya protocol 3.3, allows one local connection at a time, and only reports datapoints when asked. Night vision is on 108 (`"0"` auto, `"1"` off, `"2"` on), pan/tilt on 119 (`"0"` up, `"2"` right, `"4"` down, `"6"` left) and stop on 116. Override them in `.env` if needed.
 
 ### 3. Install and start
 
@@ -55,7 +58,7 @@ Put the password in `.env` as `ONVIF_PASS`. The defaults are standard Tuya value
 sudo ./install-linux.sh
 ```
 
-It prints the address for the phones. Open http://localhost:1984 (go2rtc) and click **baby** to check the video. If ONVIF isn't on port 80, use **Add > ONVIF** there to find it, then set `ONVIF_PORT` (e.g. `:8000`) in `.env`.
+It prints the address for the phones. To check the video, open http://localhost:1984 (go2rtc) on the PC and click **baby**.
 
 Give the PC a fixed IP in your router (a DHCP reservation) so the phone shortcut keeps working. The PC must also stay awake.
 

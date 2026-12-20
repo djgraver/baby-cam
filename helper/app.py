@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Baby cam helper (v2): serves the PWA, proxies WebRTC signalling to go2rtc,
+"""Baby cam helper (v3): serves the PWA, proxies WebRTC signalling to go2rtc,
 and sends night-mode / pan-tilt commands to the camera over the Tuya LAN protocol.
 
 Run:            python3 app.py
 Inspect DPs:    python3 app.py dps
-Enable ONVIF:   python3 app.py onvif-on <password>
 """
 import json
 import os
@@ -28,7 +27,7 @@ WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 CAM_IP = env("CAM_IP", "192.168.1.39")
 DEV_ID = env("TUYA_DEVICE_ID")
 LOCAL_KEY = env("TUYA_LOCAL_KEY")
-TUYA_VERSION = float(env("TUYA_VERSION", "3.4"))
+TUYA_VERSION = float(env("TUYA_VERSION", "3.3"))  # the CS09S speaks 3.3
 
 # Standard Tuya camera datapoints. Verify with `python3 app.py dps` and override in .env if needed.
 DP_NIGHT = env("DP_NIGHT", "108")
@@ -52,6 +51,7 @@ class Camera:
         self.lock = threading.Lock()
         self.dev = None
         self.stop_timer = None
+        self.last_dps = {}
 
     def _device(self):
         if self.dev is None:
@@ -80,12 +80,25 @@ class Camera:
                     self.dev = None
                     if attempt == 2:
                         raise
+                    # The camera allows one connection and refuses new ones for a few seconds after a drop.
+                    time.sleep(2)
 
     def set(self, dp, value):
-        return self._call(lambda d: d.set_value(dp, value, nowait=True))
+        res = self._call(lambda d: d.set_value(dp, value, nowait=True))
+        self.last_dps[str(dp)] = value
+        return res
 
     def status(self):
-        return self._call(lambda d: d.status()) or {}
+        # This camera returns an empty status(); it only reports DPs when asked with updatedps.
+        def get(d):
+            dps = {}
+            for r in (d.updatedps([int(DP_NIGHT)]), d.status()):
+                if isinstance(r, dict):
+                    dps.update(r.get("dps") or {})
+            if dps:
+                self.last_dps.update(dps)
+            return {"dps": dict(self.last_dps)}
+        return self._call(get) or {}
 
     def night(self, on):
         self.set(DP_NIGHT, NIGHT_ON if on else NIGHT_OFF)
@@ -190,15 +203,6 @@ class Handler(SimpleHTTPRequestHandler):
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "dps":
         print(json.dumps(cam.status(), indent=2))
-        return
-    if len(sys.argv) > 2 and sys.argv[1] == "onvif-on":
-        print("setting DP253 (ONVIF password) and DP255 (ONVIF on)...")
-        cam.set("253", sys.argv[2])
-        time.sleep(1)
-        cam.set("255", True)
-        time.sleep(5)
-        dps = cam.status().get("dps", {})
-        print({k: dps.get(k) for k in ("253", "254", "255")})
         return
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"baby cam on http://0.0.0.0:{PORT}  (go2rtc {GO2RTC}, stream '{STREAM}', camera {CAM_IP})")
