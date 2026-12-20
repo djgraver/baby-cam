@@ -73,6 +73,6 @@ systemctl daemon-reload
 systemctl enable babycam-go2rtc babycam >/dev/null
 systemctl restart babycam-go2rtc babycam
 echo
-IP=$(hostname -I | awk '{print $1}')
+IP=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')
 echo "Running.  On your phones (home Wi-Fi): http://$IP:8080   go2rtc: http://localhost:1984"
 echo "Logs:     journalctl -u babycam -u babycam-go2rtc -f"
