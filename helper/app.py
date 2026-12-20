@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Baby cam helper (v1): serves the PWA, proxies WebRTC signalling to go2rtc,
+"""Baby cam helper (v2): serves the PWA, proxies WebRTC signalling to go2rtc,
 and sends night-mode / pan-tilt commands to the camera over the Tuya LAN protocol.
 
 Run:            python3 app.py
@@ -23,9 +23,7 @@ def env(name, default=None):
 PORT = int(env("PORT", "8080"))
 GO2RTC = env("GO2RTC_URL", "http://127.0.0.1:1984").rstrip("/")
 STREAM = env("STREAM", "baby")
-WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs")
-# Where the PWA is hosted (GitHub Pages). Requests from these origins are allowed (CORS).
-ALLOWED_ORIGINS = [o.strip() for o in env("ALLOWED_ORIGINS", "https://djgraver.github.io").split(",")]
+WEB_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 
 CAM_IP = env("CAM_IP", "192.168.1.39")
 DEV_ID = env("TUYA_DEVICE_ID")
@@ -126,10 +124,6 @@ class Handler(SimpleHTTPRequestHandler):
 
     def end_headers(self):
         path = urlparse(self.path).path
-        origin = self.headers.get("Origin")
-        if origin and origin in ALLOWED_ORIGINS:
-            self.send_header("Access-Control-Allow-Origin", origin)
-            self.send_header("Vary", "Origin")
         if path.startswith(("/api/", "/ctl/")) or path in ("/", "/index.html", "/sw.js"):
             self.send_header("Cache-Control", "no-cache")
         super().end_headers()
@@ -145,16 +139,6 @@ class Handler(SimpleHTTPRequestHandler):
     def _body(self):
         n = int(self.headers.get("Content-Length") or 0)
         return self.rfile.read(n) if n else b""
-
-    def do_OPTIONS(self):
-        # CORS preflight from the GitHub Pages app (plus Chrome's local-network check).
-        self.send_response(204)
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-        self.send_header("Access-Control-Allow-Private-Network", "true")
-        self.send_header("Access-Control-Max-Age", "86400")
-        self.send_header("Content-Length", "0")
-        self.end_headers()
 
     def do_GET(self):
         path = urlparse(self.path).path

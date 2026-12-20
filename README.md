@@ -1,23 +1,20 @@
-# Baby Cam (v1)
+# Baby Cam (v2)
 
-A one-screen phone app for the Maxi-Cosi CS09S: live video, sound on/off, night mode on/off, and pan/tilt (hold an arrow to move). Nothing else.
+A one-screen phone app for the Maxi-Cosi CS09S, for use on home Wi-Fi. It shows live video and has sound on/off, night mode on/off, and pan/tilt (hold an arrow to move). Nothing else.
 
 ```
-phone: PWA from GitHub Pages (https://djgraver.github.io/baby-cam/)
-   │  HTTPS over Tailscale                     WebRTC video over Tailscale
-   ▼                                              ▼
-home PC: helper/app.py (port 8080) ──────▶ go2rtc (8555) ◀── RTSP ── camera 192.168.1.39
-                └──── Tuya LAN: night mode, pan/tilt ───────────────▶ camera
+phone (home Wi-Fi) ──http://PC:8080──▶ helper/app.py ──Tuya LAN: night mode, pan/tilt──▶ camera
+                   ◀──WebRTC video──── go2rtc ◀──────────RTSP─────────────────────────── 192.168.1.39
 ```
 
-A phone browser can't talk to the camera directly, so a helper runs on the always-on PC at home. **go2rtc** turns the camera feed into WebRTC, and **helper/app.py** sends night mode and pan/tilt commands and proxies the WebRTC handshake. The app itself is static files in `docs/`, served by GitHub Pages. The helper also serves the same app at its own address, as a backup.
+A phone browser can't talk to the camera directly, so a small helper runs on the home PC. **go2rtc** turns the camera feed into WebRTC, and **helper/app.py** serves the app, sends the camera commands, and proxies the WebRTC handshake.
 
 ## Repo layout
 
-- `docs/`: the PWA (GitHub Pages source: branch `main`, folder `/docs`)
-- `helper/app.py`: helper web server, WebRTC proxy, camera commands, plus `dps` and `onvif-on` tools
+- `web/`: the app (one HTML file, manifest, icons)
+- `helper/app.py`: helper server, plus the `dps` and `onvif-on` tools
 - `go2rtc.yaml`: video source and WebRTC settings
-- `.env.example`: settings template. Copy it to `.env`, which is git-ignored and holds the camera key.
+- `.env.example`: copy it to `.env` (git-ignored; holds the camera key)
 - `install-linux.sh`: one-time install as systemd services, running from this checkout
 - `update.sh`: `git pull` and restart
 
@@ -31,7 +28,7 @@ python3 -m venv .venv && .venv/bin/pip install -r helper/requirements.txt
 
 ### 1. Device ID and local key
 
-The camera is a rebadged Tuya device. Get its `devId` and `localKey` with the community login tool from [NicolaiVdS/maxicosi](https://github.com/NicolaiVdS/maxicosi) (`tools/login_test.py`). It logs in the way the Maxi-Cosi app does. It's unofficial code that takes your Maxi-Cosi password, so read it first.
+The camera is a rebadged Tuya device. Get its `devId` and `localKey` with the community login tool from [NicolaiVdS/maxicosi](https://github.com/NicolaiVdS/maxicosi) (`tools/login_test.py`). It logs in the way the Maxi-Cosi app does. It's unofficial code that takes your Maxi-Cosi password, so read it before you run it.
 
 ```
 .venv/bin/pip install requests cryptography
@@ -58,33 +55,24 @@ Put the password in `.env` as `ONVIF_PASS`. The defaults are standard Tuya value
 sudo ./install-linux.sh
 ```
 
-Open http://localhost:1984 (go2rtc) and click **baby** to check the video. If ONVIF isn't on port 80, use **Add > ONVIF** there to find it and set `ONVIF_PORT` (e.g. `:8000`) in `.env`. The PC must never sleep.
+It prints the address for the phones. Open http://localhost:1984 (go2rtc) and click **baby** to check the video. If ONVIF isn't on port 80, use **Add > ONVIF** there to find it, then set `ONVIF_PORT` (e.g. `:8000`) in `.env`.
 
-**If ONVIF won't turn on:** pair the camera in the Tuya Smart app, add it in go2rtc under **Add > Tuya**, use that URL as the `baby` source (Option B in `go2rtc.yaml`), and remove the `preload` lines. This route goes through Tuya's cloud and is slower to start.
+Give the PC a fixed IP in your router (a DHCP reservation) so the phone shortcut keeps working. The PC must also stay awake.
 
-### 4. Remote access
+## Phones (iPhone and Android, on home Wi-Fi)
 
-1. Install [Tailscale](https://tailscale.com) on the PC and on every phone, all signed in to the same account.
-2. On the PC: `sudo tailscale serve --bg 8080`. It prints an HTTPS address, for example `https://games.tail1234.ts.net`.
-
-## Phones (iPhone and Android)
-
-1. Turn on Tailscale on the phone. Its "VPN On Demand" or "Always-on VPN" setting keeps it on.
-2. Open https://djgraver.github.io/baby-cam/ and add it to the home screen:
-   - **iPhone (Safari):** Share > Add to Home Screen
-   - **Android (Chrome):** menu > Install app
-3. Open it from the home screen and enter the Tailscale address from step 4 the first time. On Android, Chrome may also ask once to allow access to devices on your network. Allow it.
-
-To change the address later, tap the "Can't reach the helper" message.
+Open `http://<PC-IP>:8080` and add it to the home screen:
+- **iPhone (Safari):** Share > Add to Home Screen. It opens fullscreen.
+- **Android (Chrome):** menu > Add to Home screen. It opens in a Chrome tab, and the first tap makes it fullscreen.
 
 ## Using it
 
 - Tap the picture to hide or show the buttons.
 - Speaker: sound on/off. The video starts muted because phones block autoplay with sound.
 - Moon: night vision (IR) on/off.
-- Hold an arrow to move the camera. Release to stop. It also stops on its own after 4 s.
+- Hold an arrow to move the camera, and release to stop. It also stops on its own after 4 s.
 - It reconnects by itself after a drop, or when you switch back to it.
 
 ## Updating
 
-Push to `main`. GitHub Pages updates the app, and phones get it on their next open. Bump `CACHE` in `docs/sw.js` with each release. On the PC, run `./update.sh`.
+Push to `main`, then run `./update.sh` on the PC.

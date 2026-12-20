@@ -55,20 +55,6 @@
 <script>
 "use strict";
 const v = document.getElementById("v"), statusEl = document.getElementById("status"), ui = document.getElementById("ui");
-// Where the home helper lives. When the app is served by the helper itself this is "" (same origin).
-// On GitHub Pages it's the helper's Tailscale HTTPS address, saved on the phone after first entry
-// (or passed once as ?helper=https://... in the link).
-const q = new URLSearchParams(location.search).get("helper");
-if (q) { localStorage.helper = q.replace(/\/+$/, ""); history.replaceState(null, "", location.pathname); }
-const onPages = location.hostname.endsWith("github.io");
-let H = localStorage.helper || (onPages ? null : "");
-function askHelper() {
-  const a = prompt("Helper address (from `tailscale serve`), e.g. https://games.tail1234.ts.net", localStorage.helper || "https://");
-  if (!a) return false;
-  localStorage.helper = a.trim().replace(/\/+$/, "");
-  location.reload();
-  return true;
-}
 let pc = null, connecting = false, retryTimer = null, lastT = -1, stallCount = 0;
 
 function setStatus(t) { statusEl.textContent = t || ""; statusEl.classList.toggle("hide", !t); }
@@ -91,13 +77,13 @@ async function connect() {
     await p.setLocalDescription(await p.createOffer());
     // No need to wait for ICE gathering: go2rtc answers with its own candidates and
     // learns ours from the connectivity checks. Saves ~300 ms.
-    const r = await fetch(H + "/api/webrtc", { method: "POST", headers: { "Content-Type": "application/sdp" }, body: p.localDescription.sdp });
+    const r = await fetch("api/webrtc", { method: "POST", headers: { "Content-Type": "application/sdp" }, body: p.localDescription.sdp });
     if (!r.ok) throw new Error(await r.text());
     if (p !== pc) return;
     await p.setRemoteDescription({ type: "answer", sdp: await r.text() });
   } catch (e) {
     console.error(e);
-    if (p === pc) retry(onPages ? "Can't reach the helper, retrying… (tap to change address)" : "Camera unavailable, retrying…");
+    if (p === pc) retry("Camera unavailable, retrying…");
   } finally {
     connecting = false;
   }
@@ -110,7 +96,6 @@ function retry(msg) {
 }
 
 v.addEventListener("playing", () => setStatus(""));
-statusEl.addEventListener("click", () => { if (onPages) askHelper(); });
 v.addEventListener("pause", () => { if (!document.hidden) v.play().catch(() => {}); });
 
 // Watchdog: if frames stop arriving while visible, reconnect.
@@ -122,7 +107,7 @@ setInterval(() => {
 
 // Phones freeze background pages; reconnect instantly when we come back.
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden || H === null) return;
+  if (document.hidden) return;
   if (!pc || pc.connectionState !== "connected") connect();
   else v.play().catch(() => {});
   loadState();
@@ -149,17 +134,17 @@ nightBtn.addEventListener("click", async () => {
   const want = !night;
   showNight(want);
   try {
-    const r = await fetch(H + "/ctl/night", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: want }) });
+    const r = await fetch("ctl/night", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: want }) });
     if (!r.ok) throw 0;
   } catch (e) { showNight(!want); setStatus("Night mode failed"); setTimeout(() => setStatus(""), 2000); }
 });
 async function loadState() {
-  try { const s = await (await fetch(H + "/ctl/state")).json(); if (s.night !== null && s.night !== undefined) showNight(s.night); } catch (e) {}
+  try { const s = await (await fetch("ctl/state")).json(); if (s.night !== null && s.night !== undefined) showNight(s.night); } catch (e) {}
 }
 
 // Pan / tilt: hold to move, release to stop.
 function ptz(dir) {
-  return fetch(H + "/ctl/ptz", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dir }), keepalive: true }).catch(() => {});
+  return fetch("ctl/ptz", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dir }), keepalive: true }).catch(() => {});
 }
 document.querySelectorAll("#pad button").forEach(b => {
   let held = false;
@@ -176,8 +161,13 @@ document.querySelectorAll("#pad button").forEach(b => {
 });
 document.addEventListener("contextmenu", e => e.preventDefault());
 
-if (H === null) { setStatus("Tap to set the helper address"); }
-else { connect(); loadState(); }
+// Android opens home-screen shortcuts to http:// pages in a normal tab: go fullscreen on the first tap.
+if (!matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches && document.documentElement.requestFullscreen) {
+  document.addEventListener("pointerdown", () => { if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); }, { once: true });
+}
+
+connect();
+loadState();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
 </body>
