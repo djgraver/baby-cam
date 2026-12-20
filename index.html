@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-title" content="Baby Cam">
+<link rel="apple-touch-icon" href="docs/icon-180.png">
+<link rel="icon" href="docs/icon-192.png">
+<title>Baby Cam</title>
+<script>
+  // Launcher: the camera app runs on the home PC, so jump straight to it.
+  // (An https page can't embed an http one, but it can navigate to it.)
+  // Change this if the PC's address changes.
+  var HOME = "http://192.168.1.232:8080/";
+  location.replace(HOME);
+</script>
+<style>
+  html,body{margin:0;height:100%;background:#000;color:#fff;font:16px/1.4 system-ui,-apple-system,sans-serif}
+  main{height:100%;display:grid;place-content:center;text-align:center;padding:24px;box-sizing:border-box}
+  a{color:#f5c542}
+</style>
+</head>
+<body>
+<main>
+  <p>Opening Baby Cam…</p>
+  <p><a id="go" href="http://192.168.1.232:8080/">Tap here if nothing happens</a></p>
+  <p style="opacity:.6">Only works on home Wi-Fi.</p>
+</main>
+</body>
+</html>
