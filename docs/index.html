@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Baby Cam">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>Baby Cam</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+    -webkit-tap-highlight-color:transparent;font:15px/1.2 system-ui,-apple-system,sans-serif;color:#fff}
+  video{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+  #status{position:fixed;max-width:80vw;text-align:center;left:50%;top:50%;transform:translate(-50%,-50%);
+    padding:10px 16px;border-radius:20px;background:rgba(0,0,0,.55);transition:opacity .2s}
+  #status.hide{opacity:0;pointer-events:none}
+  #ui{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:flex-end;
+    padding:16px calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+    transition:opacity .2s;pointer-events:none}
+  #ui.hide{opacity:0}
+  #ui.hide *{pointer-events:none!important}
+  .btns{display:flex;gap:12px;pointer-events:auto}
+  button{all:unset;box-sizing:border-box;display:grid;place-items:center;width:56px;height:56px;border-radius:50%;
+    background:rgba(30,30,30,.6);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);touch-action:none;cursor:pointer}
+  button:active,button.held{background:rgba(255,255,255,.35)}
+  button.on{background:#f5c542;color:#000}
+  button svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  #pad{position:relative;width:168px;height:168px;pointer-events:auto}
+  #pad button{position:absolute}
+  #pad [data-d=up]{left:56px;top:0} #pad [data-d=down]{left:56px;bottom:0}
+  #pad [data-d=left]{left:0;top:56px} #pad [data-d=right]{right:0;top:56px}
+</style>
+</head>
+<body>
+<video id="v" autoplay muted playsinline></video>
+<div id="status">Connecting…</div>
+<div id="ui">
+  <div class="btns">
+    <button id="mute" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path id="wave" d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" style="display:none"/><path id="x" d="m16 9 6 6m0-6-6 6"/></svg></button>
+    <button id="night" aria-label="Night mode"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+  </div>
+  <div id="pad">
+    <button data-d="up" aria-label="Up"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
+    <button data-d="left" aria-label="Left"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
+    <button data-d="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+    <button data-d="down" aria-label="Down"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+  </div>
+</div>
+<script>
+"use strict";
+const v = document.getElementById("v"), statusEl = document.getElementById("status"), ui = document.getElementById("ui");
+// Where the home helper lives. When the app is served by the helper itself this is "" (same origin).
+// On GitHub Pages it's the helper's Tailscale HTTPS address, saved on the phone after first entry
+// (or passed once as ?helper=https://... in the link).
+const q = new URLSearchParams(location.search).get("helper");
+if (q) { localStorage.helper = q.replace(/\/+$/, ""); history.replaceState(null, "", location.pathname); }
+const onPages = location.hostname.endsWith("github.io");
+let H = localStorage.helper || (onPages ? null : "");
+function askHelper() {
+  const a = prompt("Helper address (from `tailscale serve`), e.g. https://games.tail1234.ts.net", localStorage.helper || "https://");
+  if (!a) return false;
+  localStorage.helper = a.trim().replace(/\/+$/, "");
+  location.reload();
+  return true;
+}
+let pc = null, connecting = false, retryTimer = null, lastT = -1, stallCount = 0;
+
+function setStatus(t) { statusEl.textContent = t || ""; statusEl.classList.toggle("hide", !t); }
+
+async function connect() {
+  if (connecting) return;
+  connecting = true;
+  clearTimeout(retryTimer);
+  if (pc) { try { pc.close(); } catch (e) {} }
+  const p = pc = new RTCPeerConnection({ iceServers: [] });
+  const ms = new MediaStream();
+  p.addTransceiver("video", { direction: "recvonly" });
+  p.addTransceiver("audio", { direction: "recvonly" });
+  p.ontrack = e => { ms.addTrack(e.track); if (v.srcObject !== ms) v.srcObject = ms; };
+  p.onconnectionstatechange = () => {
+    if (p !== pc) return;
+    if (p.connectionState === "failed" || p.connectionState === "disconnected") retry("Reconnecting…");
+  };
+  try {
+    await p.setLocalDescription(await p.createOffer());
+    // No need to wait for ICE gathering: go2rtc answers with its own candidates and
+    // learns ours from the connectivity checks. Saves ~300 ms.
+    const r = await fetch(H + "/api/webrtc", { method: "POST", headers: { "Content-Type": "application/sdp" }, body: p.localDescription.sdp });
+    if (!r.ok) throw new Error(await r.text());
+    if (p !== pc) return;
+    await p.setRemoteDescription({ type: "answer", sdp: await r.text() });
+  } catch (e) {
+    console.error(e);
+    if (p === pc) retry(onPages ? "Can't reach the helper, retrying… (tap to change address)" : "Camera unavailable, retrying…");
+  } finally {
+    connecting = false;
+  }
+}
+
+function retry(msg) {
+  setStatus(msg);
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(connect, 1500);
+}
+
+v.addEventListener("playing", () => setStatus(""));
+statusEl.addEventListener("click", () => { if (onPages) askHelper(); });
+v.addEventListener("pause", () => { if (!document.hidden) v.play().catch(() => {}); });
+
+// Watchdog: if frames stop arriving while visible, reconnect.
+setInterval(() => {
+  if (document.hidden || connecting || !v.srcObject) return;
+  if (v.currentTime === lastT) { if (++stallCount >= 4) { stallCount = 0; retry("Reconnecting…"); } }
+  else { stallCount = 0; lastT = v.currentTime; }
+}, 1000);
+
+// Phones freeze background pages; reconnect instantly when we come back.
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || H === null) return;
+  if (!pc || pc.connectionState !== "connected") connect();
+  else v.play().catch(() => {});
+  loadState();
+});
+
+// Tap the picture to hide/show the controls.
+v.addEventListener("click", () => ui.classList.toggle("hide"));
+
+// Sound
+const muteBtn = document.getElementById("mute");
+muteBtn.addEventListener("click", () => {
+  v.muted = !v.muted;
+  muteBtn.classList.toggle("on", !v.muted);
+  document.getElementById("wave").style.display = v.muted ? "none" : "";
+  document.getElementById("x").style.display = v.muted ? "" : "none";
+  v.play().catch(() => {});
+});
+
+// Night mode
+const nightBtn = document.getElementById("night");
+let night = false;
+function showNight(on) { night = !!on; nightBtn.classList.toggle("on", night); }
+nightBtn.addEventListener("click", async () => {
+  const want = !night;
+  showNight(want);
+  try {
+    const r = await fetch(H + "/ctl/night", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: want }) });
+    if (!r.ok) throw 0;
+  } catch (e) { showNight(!want); setStatus("Night mode failed"); setTimeout(() => setStatus(""), 2000); }
+});
+async function loadState() {
+  try { const s = await (await fetch(H + "/ctl/state")).json(); if (s.night !== null && s.night !== undefined) showNight(s.night); } catch (e) {}
+}
+
+// Pan / tilt: hold to move, release to stop.
+function ptz(dir) {
+  return fetch(H + "/ctl/ptz", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dir }), keepalive: true }).catch(() => {});
+}
+document.querySelectorAll("#pad button").forEach(b => {
+  let held = false;
+  const stop = () => { if (!held) return; held = false; b.classList.remove("held"); ptz("stop"); };
+  b.addEventListener("pointerdown", e => {
+    e.preventDefault(); b.setPointerCapture(e.pointerId);
+    held = true; b.classList.add("held");
+    if (navigator.vibrate) navigator.vibrate(10);
+    ptz(b.dataset.d);
+  });
+  b.addEventListener("pointerup", stop);
+  b.addEventListener("pointercancel", stop);
+  b.addEventListener("lostpointercapture", stop);
+});
+document.addEventListener("contextmenu", e => e.preventDefault());
+
+if (H === null) { setStatus("Tap to set the helper address"); }
+else { connect(); loadState(); }
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+</body>
+</html>

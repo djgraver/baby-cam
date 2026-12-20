@@ -1,0 +1,26 @@
+# go2rtc turns the camera feed into WebRTC for the phone.
+# Pick ONE source for "baby" (see README step 3). ${VARS} come from .env.
+streams:
+  baby:
+    # Option A (best, fully local): after ONVIF is switched on.
+    - onvif://admin:${ONVIF_PASS}@${CAM_IP}${ONVIF_PORT}
+    # Option B (fallback, via Tuya cloud): comment out A, uncomment this,
+    # and paste the URL that go2rtc's web UI gives you under Add > Tuya.
+    # - tuya://protect-eu.ismartlife.me?device_id=XXX&email=XXX&password=XXX&resolution=hd
+
+# Keep the camera connection open so the picture appears the moment the app opens.
+# (Costs a little LAN bandwidth. Remove these two lines if you use Option B.)
+preload:
+  baby:
+
+api:
+  listen: ":1984"     # go2rtc's own web UI, handy during setup. Use "127.0.0.1:1984" once it works.
+
+rtsp:
+  listen: ""          # not needed
+
+webrtc:
+  listen: ":8555"
+  # Phones reach the box directly (on Wi-Fi, or over Tailscale when away), so skip
+  # public STUN servers: that makes the WebRTC answer come back faster.
+  ice_servers: []
