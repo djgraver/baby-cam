@@ -64,6 +64,10 @@
   #lcd .glass{display:flex;gap:12px;padding:4px 8px;background:#9bbc0f;border-radius:2px;box-shadow:inset 0 0 4px rgba(15,56,15,.6);
     font:700 15px/1 ui-monospace,"SF Mono",Menlo,Consolas,monospace;color:#0f380f;letter-spacing:.04em}
   #lcd .glass small{font-size:9px;opacity:.75;margin-left:1px}
+  /* Backlight: teal when the room is too cold, orange when too hot */
+  #lcd .glass{transition:background .4s,box-shadow .4s}
+  #lcd .glass.cold{background:#4fd1c5;box-shadow:inset 0 0 4px rgba(0,60,60,.6),0 0 10px rgba(79,209,197,.7);color:#063b3a}
+  #lcd .glass.hot{background:#ff9a3c;box-shadow:inset 0 0 4px rgba(90,40,0,.6),0 0 10px rgba(255,154,60,.7);color:#3d1a00}
 
   /* Day / night slide switch */
   #night{all:unset;display:flex;align-items:center;gap:7px;cursor:pointer}
@@ -104,7 +108,7 @@
 <body>
 <div id="app">
   <div id="screen">
-    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE · v16</span></div>
+    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE · v17</span></div>
     <div id="view">
       <video id="v" autoplay playsinline muted></video>
       <div id="status">Connecting…</div>
@@ -352,8 +356,14 @@ nightBtn.addEventListener("click", async () => {
   finally { nightBtn.disabled = false; }
 });
 // Room readout (cached so it shows instantly, refreshed every minute)
+// Comfortable nursery range (Lullaby Trust: 16–20 °C). Outside it the LCD backlight changes colour.
+const TOO_COLD = 16, TOO_HOT = 20;
 function showRoom(t, h) {
-  if (typeof t === "number") { $("temp").firstChild.nodeValue = Math.round(t); localStorage.temp = t; }
+  if (typeof t === "number") {
+    $("temp").firstChild.nodeValue = Math.round(t); localStorage.temp = t;
+    const g = document.querySelector("#lcd .glass");
+    g.classList.toggle("cold", t < TOO_COLD); g.classList.toggle("hot", t > TOO_HOT);
+  }
   if (typeof h === "number") { $("hum").firstChild.nodeValue = Math.round(h); localStorage.hum = h; }
 }
 if (localStorage.temp) showRoom(+localStorage.temp, +localStorage.hum);
