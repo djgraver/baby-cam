@@ -34,6 +34,9 @@
     background:linear-gradient(160deg,#d3cfc7,var(--shell) 40%,var(--shell-dark))}
   html.portrait #app{width:var(--vh,100dvh);height:var(--vw,100dvw);transform:rotate(90deg) translateY(-100%);transform-origin:top left;
       --sl:env(safe-area-inset-top); --sr:env(safe-area-inset-bottom); --st:env(safe-area-inset-right); --sb:env(safe-area-inset-left)}
+  /* Upright, the console's right edge is the phone's bottom edge: there the inset is only the home bar,
+     so let the controls use most of that space (same as the bottom edge in landscape). */
+  html.portrait #app{padding-right:max(8px, calc(var(--sr) - 14px))}
 
   /* Screen + bezel */
   #screen{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bezel);
@@ -109,7 +112,7 @@
 <body>
 <div id="app">
   <div id="screen">
-    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE · v23</span></div>
+    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE · v24</span></div>
     <div id="view">
       <video id="v" autoplay playsinline muted></video>
       <div id="status">Connecting…</div>
