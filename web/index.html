@@ -205,7 +205,8 @@ muteBtn.addEventListener("click", () => {
 const talkBtn = $("talk");
 const canTalk = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
 let talking = false;
-if (!canTalk) { talkBtn.disabled = true; talkBtn.title = "Talk needs the app on https"; }
+// Browsers only allow the microphone on https; on plain http the Talk button is hidden.
+if (!canTalk) talkBtn.parentElement.style.display = "none";
 async function talkStart(e) {
   e.preventDefault();
   if (!canTalk) { setStatus("Talk needs a secure (https) connection"); setTimeout(() => setStatus(""), 2500); return; }
