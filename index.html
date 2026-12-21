@@ -25,14 +25,14 @@
     font:600 12px/1.1 system-ui,-apple-system,"Segoe UI",sans-serif;touch-action:none}
 
   /* Always landscape: if the phone is upright, rotate the whole console 90°. */
-  #app{position:fixed;left:0;top:0;width:100vw;height:100vh;width:100dvw;height:100dvh;
+  /* --vw/--vh are the real visible size, measured by script (viewport units go stale on Android
+     while the app goes fullscreen or rotates). */
+  #app{position:fixed;left:0;top:0;width:100vw;height:100vh;width:var(--vw,100dvw);height:var(--vh,100dvh);
     display:flex;box-sizing:border-box;gap:8px;
     padding:calc(4px + var(--st)) calc(8px + var(--sr)) calc(4px + var(--sb)) calc(6px + var(--sl));
     background:linear-gradient(160deg,#d3cfc7,var(--shell) 40%,var(--shell-dark))}
-  @media (orientation: portrait){
-    #app{width:100vh;height:100vw;width:100dvh;height:100dvw;transform:rotate(90deg) translateY(-100%);transform-origin:top left;
+  html.portrait #app{width:var(--vh,100dvh);height:var(--vw,100dvw);transform:rotate(90deg) translateY(-100%);transform-origin:top left;
       --sl:env(safe-area-inset-bottom); --sr:env(safe-area-inset-top); --st:env(safe-area-inset-left); --sb:env(safe-area-inset-right)}
-  }
 
   /* Screen + bezel */
   #screen{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bezel);
@@ -108,7 +108,7 @@
 <body>
 <div id="app">
   <div id="screen">
-    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE · v19</span></div>
+    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE · v20</span></div>
     <div id="view">
       <video id="v" autoplay playsinline muted></video>
       <div id="status">Connecting…</div>
@@ -399,6 +399,24 @@ document.querySelectorAll("#pad button").forEach(b => {
   ["pointerup", "pointercancel", "lostpointercapture"].forEach(ev => b.addEventListener(ev, stop));
 });
 document.addEventListener("contextmenu", e => e.preventDefault());
+
+// ---------- Fit the screen ----------
+// Size the console to the visible area ourselves and re-measure whenever it may change: on Android the
+// system bars and the rotation to landscape settle a moment after the app opens.
+function fit() {
+  const w = window.innerWidth, h = window.innerHeight, de = document.documentElement;
+  if (!w || !h) return;
+  de.style.setProperty("--vw", w + "px");
+  de.style.setProperty("--vh", h + "px");
+  de.classList.toggle("portrait", h > w);
+}
+["resize", "orientationchange", "pageshow", "focus"].forEach(ev => addEventListener(ev, fit));
+document.addEventListener("fullscreenchange", fit);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) fit(); });
+if (window.visualViewport) visualViewport.addEventListener("resize", fit);
+if (screen.orientation) screen.orientation.addEventListener("change", fit);
+fit();
+[50, 200, 500, 1000, 2000].forEach(ms => setTimeout(fit, ms));
 
 // ---------- Fullscreen ----------
 // Installed with this manifest, the app opens fullscreen by itself. An older install that opens in a
