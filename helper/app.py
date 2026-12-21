@@ -32,7 +32,7 @@ TUYA_VERSION = float(env("TUYA_VERSION", "3.3"))  # the CS09S speaks 3.3
 # Standard Tuya camera datapoints. Verify with `python3 app.py dps` and override in .env if needed.
 DP_NIGHT = env("DP_NIGHT", "108")
 NIGHT_ON = env("NIGHT_ON", "2")    # "2" = IR forced on
-NIGHT_OFF = env("NIGHT_OFF", "1")  # "1" = IR off  ("0" would be auto)
+NIGHT_OFF = env("NIGHT_OFF", "0")  # "0" = auto (IR comes on when dark); "1" would force IR off
 DP_PTZ = env("DP_PTZ", "119")
 DP_PTZ_STOP = env("DP_PTZ_STOP", "116")
 PTZ_DIRS = {

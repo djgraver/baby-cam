@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#c8c4bc">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,52 +13,130 @@
 <link rel="icon" href="icon-192.png">
 <title>Baby Cam</title>
 <style>
-  html,body{margin:0;height:100%;background:#000;overflow:hidden;
-    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
-    -webkit-tap-highlight-color:transparent;font:15px/1.2 system-ui,-apple-system,sans-serif;color:#fff}
-  video{position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
-  #status{position:fixed;max-width:80vw;text-align:center;left:50%;top:50%;transform:translate(-50%,-50%);
-    padding:10px 16px;border-radius:20px;background:rgba(0,0,0,.55);transition:opacity .2s}
-  #status.hide{opacity:0;pointer-events:none}
-  #ui{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:flex-end;
-    padding:16px calc(16px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
-    transition:opacity .2s;pointer-events:none}
-  #ui.hide{opacity:0}
-  #ui.hide *{pointer-events:none!important}
-  .btns{display:flex;gap:12px;pointer-events:auto}
-  button{all:unset;box-sizing:border-box;display:grid;place-items:center;width:56px;height:56px;border-radius:50%;
-    background:rgba(30,30,30,.6);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);touch-action:none;cursor:pointer}
-  button:active,button.held{background:rgba(255,255,255,.35)}
-  button.on{background:#f5c542;color:#000}
-  button svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-  #pad{position:relative;width:168px;height:168px;pointer-events:auto}
-  #pad button{position:absolute}
-  #pad [data-d=up]{left:56px;top:0} #pad [data-d=down]{left:56px;bottom:0}
-  #pad [data-d=left]{left:0;top:56px} #pad [data-d=right]{right:0;top:56px}
+  :root{
+    --shell:#c8c4bc; --shell-dark:#a9a49a; --bezel:#555a66; --ink:#2b2f7a;
+    --btn:#8c1d4a; --btn-hi:#b02a62; --pad:#26272b; --glow:#ffd23f; --live:#46e06a; --off:#d33;
+    /* UI-relative safe areas (remapped below when the UI is rotated) */
+    --sl:env(safe-area-inset-left); --sr:env(safe-area-inset-right);
+    --st:env(safe-area-inset-top); --sb:env(safe-area-inset-bottom);
+  }
+  html,body{margin:0;height:100%;overflow:hidden;background:var(--shell);
+    -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
+    font:600 12px/1.1 system-ui,-apple-system,"Segoe UI",sans-serif;touch-action:none}
+
+  /* Always landscape: if the phone is upright, rotate the whole console 90°. */
+  #app{position:fixed;left:0;top:0;width:100vw;height:100vh;width:100dvw;height:100dvh;
+    display:flex;box-sizing:border-box;gap:10px;
+    padding:calc(8px + var(--st)) calc(10px + var(--sr)) calc(8px + var(--sb)) calc(10px + var(--sl));
+    background:linear-gradient(160deg,#d3cfc7,var(--shell) 40%,var(--shell-dark))}
+  @media (orientation: portrait){
+    #app{width:100vh;height:100vw;width:100dvh;height:100dvw;transform:rotate(90deg) translateY(-100%);transform-origin:top left;
+      --sl:env(safe-area-inset-bottom); --sr:env(safe-area-inset-top); --st:env(safe-area-inset-left); --sb:env(safe-area-inset-right)}
+  }
+
+  /* Screen + bezel */
+  #screen{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bezel);
+    border-radius:10px 10px 44px 10px;padding:8px 22px 14px;box-sizing:border-box;box-shadow:inset 0 2px 6px rgba(0,0,0,.45)}
+  #bar{display:flex;align-items:center;gap:6px;color:#c9cbe0;font-size:9px;letter-spacing:.12em;padding:0 2px 6px;font-style:italic}
+  #bar .line{flex:1;height:2px;background:linear-gradient(90deg,#8b2a55,#8b2a55 50%,#2b3a8b 50%)}
+  #led{width:8px;height:8px;border-radius:50%;background:var(--off);box-shadow:0 0 6px var(--off);flex:none}
+  #led.live{background:var(--live);box-shadow:0 0 8px var(--live)}
+  #view{position:relative;flex:1;min-height:0;background:#000;border-radius:3px;overflow:hidden}
+  video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+  #status{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#ddd;font-size:13px;
+    padding:8px 14px;border-radius:16px;background:rgba(0,0,0,.6);text-align:center;max-width:80%;transition:opacity .2s;pointer-events:none}
+  #status.hide{opacity:0}
+  #update{position:absolute;left:50%;top:8px;transform:translateX(-50%);display:none;background:var(--glow);color:#000;
+    border:0;border-radius:14px;padding:6px 12px;font:700 12px system-ui,sans-serif}
+  #brand{color:var(--ink);font:italic 800 13px/1 system-ui,sans-serif;letter-spacing:.02em;padding:7px 0 0 4px}
+
+  /* Control column */
+  #ctl{flex:none;width:clamp(150px,25vw,230px);display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;color:var(--ink)}
+  .lbl{font:italic 800 10px/1 system-ui,sans-serif;letter-spacing:.08em;color:var(--ink);text-transform:uppercase}
+
+  /* Day / night slide switch */
+  #night{all:unset;display:flex;align-items:center;gap:7px;cursor:pointer}
+  #night .track{position:relative;width:58px;height:22px;border-radius:11px;background:#8f8a80;box-shadow:inset 0 2px 4px rgba(0,0,0,.4)}
+  #night .knob{position:absolute;top:2px;left:3px;width:24px;height:18px;border-radius:9px;background:linear-gradient(#eee,#bbb);
+    box-shadow:0 1px 2px rgba(0,0,0,.5);transition:left .15s}
+  #night.on .knob{left:31px}
+  #night.on .track{background:#2b3a8b}
+
+  /* Round buttons */
+  #btns{display:flex;gap:16px;transform:rotate(-22deg)}
+  .rb{display:flex;flex-direction:column;align-items:center;gap:6px}
+  .rb button{all:unset;box-sizing:border-box;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;cursor:pointer;color:#f6d9e6;
+    background:radial-gradient(circle at 35% 30%,var(--btn-hi),var(--btn));box-shadow:0 3px 0 #5a1030,0 4px 6px rgba(0,0,0,.35)}
+  .rb button:active,.rb button.held{transform:translateY(2px);box-shadow:0 1px 0 #5a1030}
+  .rb button.lit{background:radial-gradient(circle at 35% 30%,#fff6c8,var(--glow));color:#5a3a00;box-shadow:0 3px 0 #a07800,0 0 14px var(--glow)}
+  .rb button:disabled{filter:grayscale(1) opacity(.5)}
+  .rb svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+  .rb .lbl{transform:rotate(22deg)}
+
+  /* D-pad */
+  #pad{position:relative;width:min(120px,34vh);height:min(120px,34vh);flex:none}
+  #pad button{all:unset;position:absolute;background:var(--pad);cursor:pointer;display:grid;place-items:center;color:#55575e}
+  #pad button svg{width:60%;height:60%;fill:currentColor}
+  #pad button.held{background:#3a3b41;color:#8a8c94}
+  #pad [data-d=up]{left:33.3%;top:0;width:33.4%;height:36%;border-radius:4px 4px 0 0}
+  #pad [data-d=down]{left:33.3%;bottom:0;width:33.4%;height:36%;border-radius:0 0 4px 4px}
+  #pad [data-d=left]{left:0;top:33.3%;width:36%;height:33.4%;border-radius:4px 0 0 4px}
+  #pad [data-d=right]{right:0;top:33.3%;width:36%;height:33.4%;border-radius:0 4px 4px 0}
+  #pad .hub{position:absolute;left:33%;top:33%;width:34%;height:34%;background:var(--pad);pointer-events:none}
+  #pad .hub::after{content:"";position:absolute;inset:28%;border-radius:50%;background:#1b1c1f}
+  #pad::before{content:"";position:absolute;inset:-6px;border-radius:50%;background:rgba(0,0,0,.08);z-index:-1}
 </style>
 </head>
 <body>
-<video id="v" autoplay muted playsinline></video>
-<div id="status">Connecting…</div>
-<div id="ui">
-  <div class="btns">
-    <button id="mute" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path id="wave" d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" style="display:none"/><path id="x" d="m16 9 6 6m0-6-6 6"/></svg></button>
-    <button id="night" aria-label="Night mode"><svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+<div id="app">
+  <div id="screen">
+    <div id="bar"><span id="led"></span><span>BABY MONITOR</span><span class="line"></span><span>LIVE</span></div>
+    <div id="view">
+      <video id="v" autoplay playsinline muted></video>
+      <div id="status">Connecting…</div>
+      <button id="update">Update ready · tap</button>
+    </div>
+    <div id="brand">Baby Cam</div>
   </div>
-  <div id="pad">
-    <button data-d="up" aria-label="Up"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
-    <button data-d="left" aria-label="Left"><svg viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg></button>
-    <button data-d="right" aria-label="Right"><svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
-    <button data-d="down" aria-label="Down"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+
+  <div id="ctl">
+    <button id="night" aria-label="Day / night"><span class="lbl">Day</span><span class="track"><span class="knob"></span></span><span class="lbl">Night</span></button>
+
+    <div id="btns">
+      <div class="rb"><button id="mute" aria-label="Mute">
+        <svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path class="wave" d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/><path class="x" d="m16 9 6 6m0-6-6 6" style="display:none"/></svg>
+      </button><span class="lbl">Mute</span></div>
+      <div class="rb"><button id="talk" aria-label="Hold to talk">
+        <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></svg>
+      </button><span class="lbl">Talk</span></div>
+    </div>
+
+    <div id="pad">
+      <button data-d="up" aria-label="Up"><svg viewBox="0 0 10 10"><path d="M5 2 8 7H2z"/></svg></button>
+      <button data-d="left" aria-label="Left"><svg viewBox="0 0 10 10"><path d="M2 5 7 2v6z"/></svg></button>
+      <button data-d="right" aria-label="Right"><svg viewBox="0 0 10 10"><path d="M8 5 3 2v6z"/></svg></button>
+      <button data-d="down" aria-label="Down"><svg viewBox="0 0 10 10"><path d="M5 8 2 3h6z"/></svg></button>
+      <span class="hub"></span>
+    </div>
   </div>
 </div>
+
 <script>
 "use strict";
-const v = document.getElementById("v"), statusEl = document.getElementById("status"), ui = document.getElementById("ui");
-let pc = null, connecting = false, retryTimer = null, lastT = -1, stallCount = 0;
+const $ = id => document.getElementById(id);
+const v = $("v"), statusEl = $("status"), led = $("led");
+let pc = null, connecting = false, retryTimer = null, lastT = -1, stall = 0;
+let audioSender = null, micTrack = null;
 
 function setStatus(t) { statusEl.textContent = t || ""; statusEl.classList.toggle("hide", !t); }
 
+// Every request to the helper gives up after `ms`, so a dead network never hangs the UI.
+async function req(path, opts = {}, ms = 3000) {
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), ms);
+  try { return await fetch(path, { ...opts, signal: ac.signal }); } finally { clearTimeout(t); }
+}
+
+// ---------- Video (WebRTC via go2rtc) ----------
 async function connect() {
   if (connecting) return;
   connecting = true;
@@ -67,84 +145,111 @@ async function connect() {
   const p = pc = new RTCPeerConnection({ iceServers: [] });
   const ms = new MediaStream();
   p.addTransceiver("video", { direction: "recvonly" });
-  p.addTransceiver("audio", { direction: "recvonly" });
-  p.ontrack = e => { ms.addTrack(e.track); if (v.srcObject !== ms) v.srcObject = ms; };
+  // Audio is send+receive so the Talk button can start sending the mic later without renegotiating.
+  audioSender = p.addTransceiver("audio", { direction: canTalk ? "sendrecv" : "recvonly" }).sender;
+  if (micTrack) audioSender.replaceTrack(micTrack).catch(() => {});
+  p.ontrack = e => { ms.addTrack(e.track); if (v.srcObject !== ms) { v.srcObject = ms; playWithSound(); } };
   p.onconnectionstatechange = () => {
     if (p !== pc) return;
+    led.classList.toggle("live", p.connectionState === "connected");
     if (p.connectionState === "failed" || p.connectionState === "disconnected") retry("Reconnecting…");
   };
   try {
+    // No need to wait for ICE gathering: go2rtc answers with its own candidates.
     await p.setLocalDescription(await p.createOffer());
-    // No need to wait for ICE gathering: go2rtc answers with its own candidates and
-    // learns ours from the connectivity checks. Saves ~300 ms.
-    const r = await fetch("api/webrtc", { method: "POST", headers: { "Content-Type": "application/sdp" }, body: p.localDescription.sdp });
+    const r = await req("api/webrtc", { method: "POST", headers: { "Content-Type": "application/sdp" }, body: p.localDescription.sdp }, 12000);
     if (!r.ok) throw new Error(await r.text());
     if (p !== pc) return;
     await p.setRemoteDescription({ type: "answer", sdp: await r.text() });
   } catch (e) {
     console.error(e);
-    if (p === pc) retry("Camera unavailable, retrying…");
-  } finally {
-    connecting = false;
-  }
+    if (p === pc) retry(navigator.onLine === false ? "Offline · waiting for Wi-Fi…" : "Camera unavailable · retrying…");
+  } finally { connecting = false; }
 }
-
-function retry(msg) {
-  setStatus(msg);
-  clearTimeout(retryTimer);
-  retryTimer = setTimeout(connect, 1500);
-}
+function retry(msg) { setStatus(msg); led.classList.remove("live"); clearTimeout(retryTimer); retryTimer = setTimeout(connect, 1500); }
 
 v.addEventListener("playing", () => setStatus(""));
 v.addEventListener("pause", () => { if (!document.hidden) v.play().catch(() => {}); });
-
-// Watchdog: if frames stop arriving while visible, reconnect.
-setInterval(() => {
+setInterval(() => {  // watchdog: frames stopped while visible -> reconnect
   if (document.hidden || connecting || !v.srcObject) return;
-  if (v.currentTime === lastT) { if (++stallCount >= 4) { stallCount = 0; retry("Reconnecting…"); } }
-  else { stallCount = 0; lastT = v.currentTime; }
+  if (v.currentTime === lastT) { if (++stall >= 6) { stall = 0; retry("Reconnecting…"); } } else { stall = 0; lastT = v.currentTime; }
 }, 1000);
-
-// Phones freeze background pages; reconnect instantly when we come back.
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
-  if (!pc || pc.connectionState !== "connected") connect();
-  else v.play().catch(() => {});
+  if (!pc || pc.connectionState !== "connected") connect(); else v.play().catch(() => {});
   loadState();
 });
+addEventListener("online", () => { if (!pc || pc.connectionState !== "connected") connect(); });
 
-// Tap the picture to hide/show the controls.
-v.addEventListener("click", () => ui.classList.toggle("hide"));
-
-// Sound
-const muteBtn = document.getElementById("mute");
+// ---------- Sound: on by default, Mute lights up when muted ----------
+const muteBtn = $("mute");
+let userMuted = localStorage.muted === "1";
+function showMute() {
+  const m = v.muted;
+  muteBtn.classList.toggle("lit", m);
+  muteBtn.querySelector(".wave").style.display = m ? "none" : "";
+  muteBtn.querySelector(".x").style.display = m ? "" : "none";
+}
+function playWithSound() {
+  v.muted = userMuted;
+  v.play().catch(() => { v.muted = true; showMute(); v.play().catch(() => {}); }).finally(showMute);
+}
+// Browsers may block sound until the first touch; unmute on it unless you chose Mute.
+document.addEventListener("pointerdown", () => { if (!userMuted && v.muted && !talking) { v.muted = false; showMute(); } }, { capture: true });
 muteBtn.addEventListener("click", () => {
-  v.muted = !v.muted;
-  muteBtn.classList.toggle("on", !v.muted);
-  document.getElementById("wave").style.display = v.muted ? "none" : "";
-  document.getElementById("x").style.display = v.muted ? "" : "none";
-  v.play().catch(() => {});
+  userMuted = !v.muted; localStorage.muted = userMuted ? "1" : "0";
+  v.muted = userMuted; showMute(); v.play().catch(() => {});
 });
 
-// Night mode
-const nightBtn = document.getElementById("night");
-let night = false;
-function showNight(on) { night = !!on; nightBtn.classList.toggle("on", night); }
+// ---------- Push to talk ----------
+const talkBtn = $("talk");
+const canTalk = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+let talking = false;
+if (!canTalk) { talkBtn.disabled = true; talkBtn.title = "Talk needs the app on https"; }
+async function talkStart(e) {
+  e.preventDefault();
+  if (!canTalk) { setStatus("Talk needs a secure (https) connection"); setTimeout(() => setStatus(""), 2500); return; }
+  talkBtn.setPointerCapture && talkBtn.setPointerCapture(e.pointerId);
+  talking = true; talkBtn.classList.add("lit", "held");
+  try {
+    if (!micTrack) {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      micTrack = s.getAudioTracks()[0];
+      if (audioSender) await audioSender.replaceTrack(micTrack);
+    }
+    if (!talking) return;
+    micTrack.enabled = true;
+    v.muted = true;  // avoid feedback while talking
+  } catch (err) { talkEnd(); setStatus("Microphone blocked"); setTimeout(() => setStatus(""), 2500); }
+}
+function talkEnd() {
+  if (!talking) return;
+  talking = false; talkBtn.classList.remove("lit", "held");
+  if (micTrack) micTrack.enabled = false;
+  v.muted = userMuted; showMute();
+}
+talkBtn.addEventListener("pointerdown", talkStart);
+["pointerup", "pointercancel", "lostpointercapture"].forEach(ev => talkBtn.addEventListener(ev, talkEnd));
+
+// ---------- Day / night switch ----------
+const nightBtn = $("night");
+function showNight(on) { nightBtn.classList.toggle("on", !!on); localStorage.night = on ? "1" : "0"; }
+showNight(localStorage.night === "1");
 nightBtn.addEventListener("click", async () => {
-  const want = !night;
+  const want = !nightBtn.classList.contains("on");
   showNight(want);
   try {
-    const r = await fetch("ctl/night", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: want }) });
+    const r = await req("ctl/night", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: want }) });
     if (!r.ok) throw 0;
-  } catch (e) { showNight(!want); setStatus("Night mode failed"); setTimeout(() => setStatus(""), 2000); }
+  } catch (e) { showNight(!want); setStatus("Couldn't switch night mode"); setTimeout(() => setStatus(""), 2000); }
 });
 async function loadState() {
-  try { const s = await (await fetch("ctl/state")).json(); if (s.night !== null && s.night !== undefined) showNight(s.night); } catch (e) {}
+  try { const s = await (await req("ctl/state")).json(); if (typeof s.night === "boolean") showNight(s.night); } catch (e) {}
 }
 
-// Pan / tilt: hold to move, release to stop.
+// ---------- D-pad: hold to move, release to stop ----------
 function ptz(dir) {
-  return fetch("ctl/ptz", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dir }), keepalive: true }).catch(() => {});
+  return req("ctl/ptz", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dir }), keepalive: true }).catch(() => {});
 }
 document.querySelectorAll("#pad button").forEach(b => {
   let held = false;
@@ -155,20 +260,35 @@ document.querySelectorAll("#pad button").forEach(b => {
     if (navigator.vibrate) navigator.vibrate(10);
     ptz(b.dataset.d);
   });
-  b.addEventListener("pointerup", stop);
-  b.addEventListener("pointercancel", stop);
-  b.addEventListener("lostpointercapture", stop);
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach(ev => b.addEventListener(ev, stop));
 });
 document.addEventListener("contextmenu", e => e.preventDefault());
 
-// Android opens home-screen shortcuts to http:// pages in a normal tab: go fullscreen on the first tap.
-if (!matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches && document.documentElement.requestFullscreen) {
-  document.addEventListener("pointerdown", () => { if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); }, { once: true });
+// ---------- Fullscreen + landscape lock where the browser allows it (Android) ----------
+document.addEventListener("pointerdown", () => {
+  const de = document.documentElement;
+  if (!document.fullscreenElement && de.requestFullscreen && !matchMedia("(display-mode: fullscreen)").matches) {
+    de.requestFullscreen({ navigationUI: "hide" }).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock("landscape")).catch(() => {});
+  }
+}, { once: true });
+
+// ---------- Offline-first shell + tap-to-update ----------
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").then(reg => {
+    const offer = w => { const b = $("update"); b.style.display = "block"; b.onclick = () => w.postMessage("skipWaiting"); };
+    if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
+    reg.addEventListener("updatefound", () => {
+      const w = reg.installing;
+      w && w.addEventListener("statechange", () => { if (w.state === "installed" && navigator.serviceWorker.controller) offer(w); });
+    });
+  }).catch(() => {});
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloaded) { reloaded = true; location.reload(); } });
 }
 
+showMute();
 connect();
 loadState();
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
 </body>
 </html>

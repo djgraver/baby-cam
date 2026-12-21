@@ -1,4 +1,4 @@
-# Baby Cam (v3)
+# Baby Cam (v8)
 
 A one-screen phone app for the Maxi-Cosi CS09S, for use on home Wi-Fi. It shows live video and has sound on/off, night mode on/off, and pan/tilt (hold an arrow to move). Nothing else.
 
@@ -70,11 +70,15 @@ Open `http://<PC-IP>:8080` and add it to the home screen:
 
 ## Using it
 
-- Tap the picture to hide or show the buttons.
-- Speaker: sound on/off. The video starts muted because phones block autoplay with sound.
-- Moon: night vision (IR) on/off.
-- Hold an arrow to move the camera, and release to stop. It also stops on its own after 4 s.
+The app always shows in landscape: hold the phone sideways. If your phone is upright, the whole console rotates.
+
+- **Screen:** live video. The LED top-left turns green when it's live.
+- **Day/Night switch:** Night forces infrared on (black and white). Day sets the camera back to auto, so IR still comes on when it's dark.
+- **Mute** (lights up when muted): sound is on by default. Browsers may block sound until your first touch, and it switches on then.
+- **Talk** (hold): sends your voice to the camera's speaker. This needs the app on https, because browsers only allow the microphone there.
+- **D-pad:** hold to move the camera, release to stop. It also stops on its own after 4 s.
 - It reconnects by itself after a drop, or when you switch back to it.
+- The app shell is cached by a service worker (https only), so it opens instantly even with no network. When a new version is out, tap "Update ready".
 
 ## Updating
 

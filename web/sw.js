@@ -1,18 +1,24 @@
-// Cache the app shell so it opens instantly; never cache video signalling or controls.
-const CACHE = "babycam-v3";  // bump on every release so phones pick up the new version
-const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-180.png"];
-self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL))); self.skipWaiting(); });
-self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))));
-  self.clients.claim();
+// Offline-first app shell. Bump VERSION on every release; the app then shows "Update ready · tap".
+const VERSION = "app-v8";
+const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"];
+
+self.addEventListener("install", e => {
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)));
+  // No skipWaiting here: the page asks for it when you tap the update prompt.
 });
+self.addEventListener("activate", e => {
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+self.addEventListener("message", e => { if (e.data === "skipWaiting") self.skipWaiting(); });
+
 self.addEventListener("fetch", e => {
-  const u = new URL(e.request.url);
-  if (e.request.method !== "GET" || u.origin !== location.origin || u.pathname.includes("/api/") || u.pathname.includes("/ctl/")) return;
-  // Serve from cache immediately, refresh in the background.
-  e.respondWith(caches.open(CACHE).then(async c => {
-    const hit = await c.match(e.request, { ignoreSearch: true });
-    const net = fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; }).catch(() => hit);
-    return hit || net;
-  }));
+  const r = e.request, u = new URL(r.url);
+  if (r.method !== "GET" || u.origin !== location.origin) return;
+  if (u.pathname.includes("/api/") || u.pathname.includes("/ctl/")) return;  // live camera calls: network only
+  if (r.mode === "navigate") {  // always the cached shell, instantly
+    e.respondWith(caches.match("index.html").then(hit => hit || fetch(r)));
+    return;
+  }
+  e.respondWith(caches.match(r, { ignoreSearch: true }).then(hit => hit || fetch(r)));  // cache-first
 });
