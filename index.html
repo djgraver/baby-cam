@@ -108,7 +108,7 @@
 <body>
 <div id="app">
   <div id="screen">
-    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE · v17</span></div>
+    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE · v18</span></div>
     <div id="view">
       <video id="v" autoplay playsinline muted></video>
       <div id="status">Connecting…</div>
@@ -356,13 +356,14 @@ nightBtn.addEventListener("click", async () => {
   finally { nightBtn.disabled = false; }
 });
 // Room readout (cached so it shows instantly, refreshed every minute)
-// Comfortable nursery range (Lullaby Trust: 16–20 °C). Outside it the LCD backlight changes colour.
-const TOO_COLD = 16, TOO_HOT = 20;
+// Outside this range the LCD backlight changes colour: teal below 16 °C, orange at 26 °C and up.
+const TOO_COLD = 16, TOO_HOT = 25;
 function showRoom(t, h) {
   if (typeof t === "number") {
     $("temp").firstChild.nodeValue = Math.round(t); localStorage.temp = t;
     const g = document.querySelector("#lcd .glass");
-    g.classList.toggle("cold", t < TOO_COLD); g.classList.toggle("hot", t > TOO_HOT);
+    const r = Math.round(t);  // judge by the number shown
+    g.classList.toggle("cold", r < TOO_COLD); g.classList.toggle("hot", r > TOO_HOT);
   }
   if (typeof h === "number") { $("hum").firstChild.nodeValue = Math.round(h); localStorage.hum = h; }
 }
