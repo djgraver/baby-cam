@@ -1,4 +1,4 @@
-# Baby Cam (v24, cloud)
+# Baby Cam (v25, cloud)
 
 A one-screen phone app for the Maxi-Cosi CS09S. It shows live video and has sound on/off, hold-to-talk, the front light on/off, night mode on/off, pan/tilt (hold an arrow to move) and the room temperature and humidity. It works at home and away, and needs **no computer at home**.
 
@@ -91,6 +91,7 @@ The app always shows in landscape: hold the phone sideways. If your phone is upr
 - **Light:** turns the camera's front status light on or off; it lights up when on.
 - **Talk:** hold to speak through the camera.
 - **D-pad:** hold an arrow to move the camera, release to stop (it stops by itself after 4 seconds).
+- **Palette button** (next to the LCD): cycles through four colour skins, Classic, Midnight, Lagoon and Sweetheart. Each phone remembers its choice.
 - **LCD:** room temperature and humidity, as last reported by the camera. The backlight turns teal below 16 °C and orange at 26 °C and up (`TOO_COLD` and `TOO_HOT` in `index.html`).
 
 ## Limits

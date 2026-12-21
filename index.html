@@ -12,14 +12,41 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-192.png">
 <title>Baby Cam</title>
+<script>
+  // Apply the saved skin and the iPhone layout before the first paint.
+  (function () {
+    var de = document.documentElement, k = localStorage.getItem("babycamSkin");
+    if (k && k !== "classic") de.classList.add("skin-" + k);
+    if (/iPhone|iPod/.test(navigator.userAgent)) de.classList.add("iphone");
+  })();
+</script>
 <style>
   :root{
-    --shell:#c8c4bc; --shell-dark:#a9a49a; --bezel:#555a66; --ink:#2b2f7a;
-    --btn:#8c1d4a; --btn-hi:#b02a62; --pad:#26272b; --glow:#ffd23f; --live:#46e06a; --off:#d33;
+    /* Skin colours (Classic); the other skins below override these. */
+    --shell:#c8c4bc; --shell-hi:#d3cfc7; --shell-dark:#a9a49a; --bezel:#555a66; --ink:#2b2f7a; --bar-ink:#c9cbe0;
+    --btn:#8c1d4a; --btn-hi:#b02a62; --btn-edge:#5a1030; --btn-icon:#f6d9e6;
+    --pad:#26272b; --pad-held:#3a3b41; --pad-icon:#55575e; --pad-icon-held:#8a8c94;
+    --line-a:#8b2a55; --line-b:#2b3a8b; --track:#8f8a80; --track-on:#2b3a8b;
+    --glow:#ffd23f; --live:#46e06a; --off:#d33; --pattern:none;
     /* UI-relative safe areas (remapped below when the UI is rotated) */
     --sl:env(safe-area-inset-left); --sr:env(safe-area-inset-right);
     --st:env(safe-area-inset-top); --sb:env(safe-area-inset-bottom);
   }
+  /* Midnight: dark, matte, cool blue accents */
+  html.skin-midnight{--shell:#2b2d33; --shell-hi:#3a3d45; --shell-dark:#1c1d21; --bezel:#0f1013; --ink:#aeb6cc; --bar-ink:#7f8aa6;
+    --btn:#33363f; --btn-hi:#4b505d; --btn-edge:#121317; --btn-icon:#9fb6ff; --pad:#121316; --pad-held:#22242a; --pad-icon:#4a4f5c; --pad-icon-held:#9fb6ff;
+    --line-a:#3d5afe; --line-b:#5c6270; --track:#4a4d55; --track-on:#3d5afe; --glow:#8fb0ff}
+  /* Lagoon: leafy greens, hibiscus-orange buttons, lagoon blue */
+  html.skin-lagoon{--shell:#6f9c5a; --shell-hi:#8dba73; --shell-dark:#4b7a3e; --bezel:#2c4627; --ink:#183714; --bar-ink:#cfe8c0;
+    --btn:#d9572b; --btn-hi:#f27a45; --btn-edge:#86300f; --btn-icon:#fff1e6; --pad:#22361e; --pad-held:#31502b; --pad-icon:#4f7446; --pad-icon-held:#a6d68f;
+    --line-a:#f27a45; --line-b:#1d8fa3; --track:#4c6e40; --track-on:#1d8fa3; --glow:#ffe066;
+    --pattern:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cg fill='none' stroke='%23215c1c' stroke-opacity='.28' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M-5 95C25 80 35 50 60 45S100 20 125 5'/%3E%3C/g%3E%3Cg fill='%23215c1c' fill-opacity='.22'%3E%3Cpath d='M30 76c-8-10-2-20 8-20 0 10-2 16-8 20z'/%3E%3Cpath d='M58 46c2-12 13-15 20-8-7 6-13 9-20 8z'/%3E%3Cpath d='M92 24c-6-11 1-19 11-17-1 10-5 15-11 17z'/%3E%3Cpath d='M15 88c-11 2-16-6-11-14 6 5 10 9 11 14z'/%3E%3C/g%3E%3C/svg%3E")}
+  /* Sweetheart: soft pinks with little hearts */
+  html.skin-sweetheart{--shell:#f2b5c7; --shell-hi:#f9d3de; --shell-dark:#e08fa8; --bezel:#7a2f50; --ink:#8a1f4c; --bar-ink:#ffd6e4;
+    --btn:#d6336c; --btn-hi:#f06595; --btn-edge:#8c1d46; --btn-icon:#fff0f5; --pad:#6b2141; --pad-held:#8a2d55; --pad-icon:#a04a70; --pad-icon-held:#ffc2d6;
+    --line-a:#f06595; --line-b:#ffffff; --track:#d78da5; --track-on:#d6336c; --glow:#fff3a8;
+    --pattern:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='90'%3E%3Cg fill='%23d6336c' fill-opacity='.16'%3E%3Cpath d='M20 30c-6-6-14-1-10 6l10 10 10-10c4-7-4-12-10-6z'/%3E%3Cpath d='M65 70c-4-4-10-1-7 4l7 7 7-7c3-5-3-8-7-4z'/%3E%3Cpath d='M70 18c-3-3-7-1-5 3l5 5 5-5c2-4-2-6-5-3z'/%3E%3C/g%3E%3C/svg%3E")}
+
   html,body{margin:0;height:100%;overflow:hidden;background:var(--shell);
     -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
     font:600 12px/1.1 system-ui,-apple-system,"Segoe UI",sans-serif;touch-action:none}
@@ -31,7 +58,7 @@
     display:flex;box-sizing:border-box;gap:8px;
     /* The bottom inset is only the iPhone's home bar; the console may run under most of it. */
     padding:calc(4px + var(--st)) calc(8px + var(--sr)) max(4px, calc(var(--sb) - 12px)) calc(6px + var(--sl));
-    background:linear-gradient(160deg,#d3cfc7,var(--shell) 40%,var(--shell-dark))}
+    background:var(--pattern),linear-gradient(160deg,var(--shell-hi),var(--shell) 40%,var(--shell-dark));transition:background .3s}
   html.portrait #app{width:var(--vh,100dvh);height:var(--vw,100dvw);transform:rotate(90deg) translateY(-100%);transform-origin:top left;
       --sl:env(safe-area-inset-top); --sr:env(safe-area-inset-bottom); --st:env(safe-area-inset-right); --sb:env(safe-area-inset-left)}
   /* Upright, the console's right edge is the phone's bottom edge: there the inset is only the home bar,
@@ -41,8 +68,8 @@
   /* Screen + bezel */
   #screen{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bezel);
     border-radius:8px 8px 30px 8px;padding:3px 7px 7px;box-sizing:border-box;box-shadow:inset 0 2px 6px rgba(0,0,0,.45)}
-  #bar{display:flex;align-items:center;gap:6px;color:#c9cbe0;font-size:8px;letter-spacing:.12em;padding:1px 4px 3px;font-style:italic}
-  #bar .line{flex:1;height:2px;background:linear-gradient(90deg,#8b2a55,#8b2a55 50%,#2b3a8b 50%)}
+  #bar{display:flex;align-items:center;gap:6px;color:var(--bar-ink);font-size:8px;letter-spacing:.12em;padding:1px 4px 3px;font-style:italic}
+  #bar .line{flex:1;height:2px;background:linear-gradient(90deg,var(--line-a),var(--line-a) 50%,var(--line-b) 50%)}
   #led{width:8px;height:8px;border-radius:50%;background:var(--off);box-shadow:0 0 6px var(--off);flex:none}
   #led.live{background:var(--live);box-shadow:0 0 8px var(--live)}
   #view{position:relative;flex:1;min-height:0;background:#000;border-radius:3px 3px 24px 3px;overflow:hidden}
@@ -73,13 +100,35 @@
   #lcd .glass.cold{background:#4fd1c5;box-shadow:inset 0 0 4px rgba(0,60,60,.6),0 0 10px rgba(79,209,197,.7);color:#063b3a}
   #lcd .glass.hot{background:#ff9a3c;box-shadow:inset 0 0 4px rgba(90,40,0,.6),0 0 10px rgba(255,154,60,.7);color:#3d1a00}
 
+  /* LCD row with the small skin button beside it */
+  #lcdrow{display:flex;align-items:center;gap:8px}
+  #skin{all:unset;box-sizing:border-box;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;cursor:pointer;flex:none;
+    background:radial-gradient(circle at 35% 30%,var(--btn-hi),var(--btn));color:var(--btn-icon);box-shadow:0 2px 0 var(--btn-edge),0 3px 4px rgba(0,0,0,.3)}
+  #skin:active{transform:translateY(1px);box-shadow:0 1px 0 var(--btn-edge)}
+  #skin svg{width:15px;height:15px}
+
+  /* iPhone: a slimmer control column so the video gets more room */
+  html.iphone #ctl{width:116px}
+  html.iphone #lcd{padding:4px 6px}
+  html.iphone #lcd .glass{gap:7px;padding:3px 5px;font-size:13px}
+  html.iphone #lcdrow{gap:5px}
+  html.iphone #skin{width:20px;height:20px}
+  html.iphone #skin svg{width:13px;height:13px}
+  html.iphone #night .track{width:48px;height:20px}
+  html.iphone #night .knob{width:20px;height:16px}
+  html.iphone #night.on .knob{left:25px}
+  html.iphone #btns{gap:6px}
+  html.iphone .rb button{width:38px;height:38px}
+  html.iphone .rb svg{width:20px;height:20px}
+  html.iphone #pad{width:96px;height:96px}
+
   /* Day / night slide switch */
   #night{all:unset;display:flex;align-items:center;gap:7px;cursor:pointer}
-  #night .track{position:relative;width:58px;height:22px;border-radius:11px;background:#8f8a80;box-shadow:inset 0 2px 4px rgba(0,0,0,.4)}
+  #night .track{position:relative;width:58px;height:22px;border-radius:11px;background:var(--track);box-shadow:inset 0 2px 4px rgba(0,0,0,.4)}
   #night .knob{position:absolute;top:2px;left:3px;width:24px;height:18px;border-radius:9px;background:linear-gradient(#eee,#bbb);
     box-shadow:0 1px 2px rgba(0,0,0,.5);transition:left .15s}
   #night.on .knob{left:31px}
-  #night.on .track{background:#2b3a8b}
+  #night.on .track{background:var(--track-on)}
   #night:disabled{cursor:wait}
   #night:disabled .knob{animation:busy .6s ease-in-out infinite alternate}
   @keyframes busy{to{opacity:.35}}
@@ -87,9 +136,9 @@
   /* Round buttons */
   #btns{display:flex;gap:10px;transform:rotate(-22deg)}
   .rb{display:flex;flex-direction:column;align-items:center;gap:6px}
-  .rb button{all:unset;box-sizing:border-box;width:min(46px,12vh);height:min(46px,12vh);border-radius:50%;display:grid;place-items:center;cursor:pointer;color:#f6d9e6;
-    background:radial-gradient(circle at 35% 30%,var(--btn-hi),var(--btn));box-shadow:0 3px 0 #5a1030,0 4px 6px rgba(0,0,0,.35)}
-  .rb button:active,.rb button.held{transform:translateY(2px);box-shadow:0 1px 0 #5a1030}
+  .rb button{all:unset;box-sizing:border-box;width:min(46px,12vh);height:min(46px,12vh);border-radius:50%;display:grid;place-items:center;cursor:pointer;color:var(--btn-icon);
+    background:radial-gradient(circle at 35% 30%,var(--btn-hi),var(--btn));box-shadow:0 3px 0 var(--btn-edge),0 4px 6px rgba(0,0,0,.35)}
+  .rb button:active,.rb button.held{transform:translateY(2px);box-shadow:0 1px 0 var(--btn-edge)}
   .rb button.lit{background:radial-gradient(circle at 35% 30%,#fff6c8,var(--glow));color:#5a3a00;box-shadow:0 3px 0 #a07800,0 0 14px var(--glow)}
   .rb button:disabled{cursor:wait;animation:busy .6s ease-in-out infinite alternate}
   .rb svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
@@ -97,9 +146,9 @@
 
   /* D-pad */
   #pad{position:relative;width:min(120px,34vh);height:min(120px,34vh);flex:none}
-  #pad button{all:unset;position:absolute;background:var(--pad);cursor:pointer;display:grid;place-items:center;color:#55575e}
+  #pad button{all:unset;position:absolute;background:var(--pad);cursor:pointer;display:grid;place-items:center;color:var(--pad-icon)}
   #pad button svg{width:60%;height:60%;fill:currentColor}
-  #pad button.held{background:#3a3b41;color:#8a8c94}
+  #pad button.held{background:var(--pad-held);color:var(--pad-icon-held)}
   #pad [data-d=up]{left:33.3%;top:0;width:33.4%;height:36%;border-radius:4px 4px 0 0}
   #pad [data-d=down]{left:33.3%;bottom:0;width:33.4%;height:36%;border-radius:0 0 4px 4px}
   #pad [data-d=left]{left:0;top:33.3%;width:36%;height:33.4%;border-radius:4px 0 0 4px}
@@ -112,7 +161,7 @@
 <body>
 <div id="app">
   <div id="screen">
-    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE · v24</span></div>
+    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE · v25</span></div>
     <div id="view">
       <video id="v" autoplay playsinline muted></video>
       <div id="status">Connecting…</div>
@@ -122,7 +171,10 @@
   </div>
 
   <div id="ctl">
-    <div id="lcd" aria-label="Room temperature and humidity"><div class="glass"><span id="temp">--<small>°C</small></span><span id="hum">--<small>%</small></span></div></div>
+    <div id="lcdrow">
+      <div id="lcd" aria-label="Room temperature and humidity"><div class="glass"><span id="temp">--<small>°C</small></span><span id="hum">--<small>%</small></span></div></div>
+      <button id="skin" aria-label="Change colours"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 3a9 9 0 0 0 0 18c1.4 0 2-1 2-2 0-.6-.3-1-.6-1.4-.3-.4-.6-.8-.6-1.4 0-1.1.9-2 2-2h2.2A5 5 0 0 0 21 9.3C21 5.8 17 3 12 3zm-5 9.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z"/></svg></button>
+    </div>
 
     <button id="night" aria-label="Day / night"><span class="lbl">Day</span><span class="track"><span class="knob"></span></span><span class="lbl">Night</span></button>
 
@@ -342,6 +394,19 @@ lightBtn.addEventListener("click", async () => {
     await api("light", { on: want }, 8000);
   } catch (e) { showLight(!want); setStatus("Couldn't switch the light"); setTimeout(() => setStatus(""), 2000); }
   finally { lightBtn.disabled = false; }
+});
+
+// ---------- Skins: the small palette button cycles through them; each phone remembers its choice ----------
+const SKINS = ["classic", "midnight", "lagoon", "sweetheart"];
+$("skin").addEventListener("click", () => {
+  const de = document.documentElement;
+  const cur = localStorage.getItem("babycamSkin") || "classic";
+  const next = SKINS[(SKINS.indexOf(cur) + 1) % SKINS.length];
+  SKINS.forEach(k => de.classList.remove("skin-" + k));
+  if (next !== "classic") de.classList.add("skin-" + next);
+  localStorage.setItem("babycamSkin", next);
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.content = getComputedStyle(de).getPropertyValue("--shell").trim();
 });
 
 // ---------- Day / night switch ----------
