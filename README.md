@@ -1,87 +1,98 @@
-# Baby Cam (v13)
+# Baby Cam (v14, cloud)
 
-A one-screen phone app for the Maxi-Cosi CS09S, for use on home Wi-Fi. It shows live video and has sound on/off, night mode on/off, and pan/tilt (hold an arrow to move). Nothing else.
+A one-screen phone app for the Maxi-Cosi CS09S. It shows live video and has sound on/off, hold-to-talk, night mode on/off, pan/tilt (hold an arrow to move) and the room temperature and humidity. It works at home and away, and needs **no computer at home**.
 
 ```
-phone (home Wi-Fi) ──http://PC:8080──▶ helper/app.py ──Tuya LAN: night mode, pan/tilt──▶ camera 192.168.1.39
-                   ◀──WebRTC video──── go2rtc ◀──── Tuya cloud (WebRTC) ◀─────────────── camera
+phone app (GitHub Pages, https) ──handshake, buttons──▶ relay (Cloudflare Worker, free) ──signed calls──▶ Tuya cloud ──▶ camera
+phone ◀═══════════════════ live video (WebRTC, straight from the camera or via Tuya's relay) ═══════════════════ camera
 ```
 
-A phone browser can't talk to the camera directly, so a small helper runs on the home PC. **go2rtc** turns the camera feed into WebRTC, and **helper/app.py** serves the app, sends the camera commands, and proxies the WebRTC handshake.
+The app can't call Tuya directly: Tuya blocks requests from web pages, and every call must be signed with a secret that can't sit in a public page. The relay holds that secret, signs the calls, and passes the video handshake to the camera. The video itself doesn't go through the relay.
 
 ## Repo layout
 
-- `web/`: the app (one HTML file, manifest, icons)
-- `helper/app.py`: helper server, plus the `dps` tool
-- `helper/tuya_key.py`: prints the camera's device ID and local key from your Tuya Smart account
-- `go2rtc.yaml`: video source and WebRTC settings
-- `.env.example`: copy it to `.env` (git-ignored; holds the camera key)
-- `install-linux.sh`: one-time install as systemd services, running from this checkout
-- `update.sh`: `git pull` and restart
+- `index.html`, `manifest.webmanifest`, `sw.js`, `icon-*.png`: the app, served by GitHub Pages
+- `cloud/worker.js`: the relay
+- `cloud/wrangler.toml`: settings for deploying the relay from the command line (optional)
 
-## Setup on the home PC
+## One-time setup
 
-```
-git clone https://github.com/djgraver/baby-cam && cd baby-cam
-cp .env.example .env
-python3 -m venv .venv && .venv/bin/pip install -r helper/requirements.txt
-```
+The camera must be in the **Tuya Smart** app (it already is).
 
-The CS09S has no local video stream (no RTSP/ONVIF; only port 6668 for control), so the video comes through Tuya's cloud. go2rtc can only log in with a **Tuya Smart** app account, not a Maxi-Cosi one.
+### 1. Tuya developer account (free)
 
-### 1. Move the camera to the Tuya Smart app
+1. Sign up at https://platform.tuya.com and log in.
+2. **Cloud > Development > Create Cloud Project.** Any name, industry **Smart Home**, development method **Smart Home**, data center **Central Europe** (the camera's account is on Tuya's EU servers). If Tuya offers a list of services, keep the defaults and add **IoT Video Live Stream**.
+3. In the project, open **Service API** and check that **IoT Core**, **Authorization Token Management** and **IoT Video Live Stream** are listed. Add any that are missing with **Go to Authorize**.
+4. Open **Devices > Link App Account > Add App Account**. A QR code appears. In the Tuya Smart app, tap **Me**, then the scan icon at the top right, and scan it. Choose automatic linking. The camera should now be listed under **Devices**.
+5. Write down three things:
+   - **Access ID** and **Access Secret**, from the project's **Overview** tab
+   - the camera's **Device ID**, from the **Devices** tab
 
-1. In the Maxi-Cosi app, remove the camera.
-2. Install **Tuya Smart** (not Smart Life) and create an account with email and password.
-3. Reset the camera (hold its reset button until it beeps or the light flashes), then in Tuya Smart choose **Add device > Cameras > Smart Camera** and follow the QR-code pairing.
+IoT Core is free but runs as a trial that must be extended every 6 months: **Cloud > Development > your project > Service API > IoT Core > Extend Trial Period**. If it lapses, the app shows "Camera unavailable" until you extend it.
 
-The camera disappears from the Maxi-Cosi app. Tuya Smart works as a backup viewer.
+### 2. The relay (free Cloudflare account)
 
-### 2. Device ID, local key and login
+1. Sign up at https://dash.cloudflare.com.
+2. **Workers & Pages > Create > Create Worker.** Name it `baby-cam` and click **Deploy**.
+3. Click **Edit code**, delete everything in `worker.js`, paste in the whole of [`cloud/worker.js`](cloud/worker.js), and click **Deploy**.
+4. Go to the worker's **Settings > Variables and Secrets** and add:
 
-```
-.venv/bin/pip install requests cryptography
-.venv/bin/python helper/tuya_key.py
-```
+   | Name | Type | Value |
+   |---|---|---|
+   | `TUYA_CLIENT_ID` | Secret | Access ID |
+   | `TUYA_CLIENT_SECRET` | Secret | Access Secret |
+   | `TUYA_DEVICE_ID` | Secret | Device ID |
+   | `APP_KEY` | Secret | a passcode you make up; each phone types it once |
+   | `TUYA_REGION` | Text | `eu` |
+   | `ALLOWED_ORIGIN` | Text | `https://djgraver.github.io` |
 
-It logs in the same way go2rtc does and prints `TUYA_DEVICE_ID`, `TUYA_LOCAL_KEY` and `TUYA_HOST`. Put those values in `.env`, along with your Tuya Smart `TUYA_EMAIL` and `TUYA_PASSWORD`, which go2rtc uses for the video. Then check the controls:
+5. Note the worker's address, like `https://baby-cam.<your-name>.workers.dev`. Opening it in a browser should say "Baby Cam relay is running."
 
-```
-bash -c 'set -a; . ./.env; set +a; .venv/bin/python helper/app.py dps'
-```
-
-The camera speaks Tuya protocol 3.3, allows one local connection at a time, and only reports datapoints when asked. Night vision is on 108 (`"0"` auto, `"1"` off, `"2"` on), pan/tilt on 119 (`"0"` up, `"2"` right, `"4"` down, `"6"` left) and stop on 116. Override them in `.env` if needed.
-
-### 3. Install and start
+Check that the relay can see the camera (works in fish and bash; put in your passcode and address):
 
 ```
-sudo ./install-linux.sh
+curl -H "X-Key: YOUR-PASSCODE" https://baby-cam.YOUR-NAME.workers.dev/api/diag
 ```
 
-It prints the address for the phones. To check the video, open http://localhost:1984 (go2rtc) on the PC and click **baby**.
+It shows the camera's name and online state, its datapoints (night mode is 108, pan/tilt 119 and 116, temperature 142, humidity 143) and whether Tuya offers WebRTC video for it. An error there names the step that failed.
 
-Give the PC a fixed IP in your router (a DHCP reservation) so the phone shortcut keeps working. The PC must also stay awake.
+**Command-line alternative** (instead of steps 2 to 4), on CachyOS:
 
-## Phones (iPhone and Android, on home Wi-Fi)
+```
+sudo pacman -S --needed nodejs npm
+cd ~/baby-cam/cloud
+npx wrangler login
+npx wrangler deploy
+npx wrangler secret put TUYA_CLIENT_ID
+npx wrangler secret put TUYA_CLIENT_SECRET
+npx wrangler secret put TUYA_DEVICE_ID
+npx wrangler secret put APP_KEY
+```
 
-Open `http://<PC-IP>:8080` and add it to the home screen:
-- **iPhone (Safari):** Share > Add to Home Screen. It opens fullscreen.
-- **Android (Chrome):** menu > Add to Home screen. It opens in a Chrome tab, and the first tap makes it fullscreen.
+### 3. Point the app at the relay
+
+Set `RELAY` near the top of the script in `index.html` to the worker's address and push to main. GitHub Pages then serves the app at https://djgraver.github.io/baby-cam/.
+
+## Phones (iPhone and Android, anywhere)
+
+Open https://djgraver.github.io/baby-cam/ and add it to the home screen:
+- **iPhone (Safari):** Share > Add to Home Screen.
+- **Android (Chrome):** menu > Install app (or Add to Home screen).
+
+On first open the app asks for the passcode (`APP_KEY`) once. A link like `https://djgraver.github.io/baby-cam/#key=PASSCODE` fills it in for you. A phone that already has the old home-screen icon keeps it: the icon opens the new app (you may need to open it twice the first time, or tap "Update ready").
 
 ## Using it
 
 The app always shows in landscape: hold the phone sideways. If your phone is upright, the whole console rotates.
 
-- **Screen:** live video. The LED top-left turns green when it's live.
-- **LCD readout:** room temperature and humidity. The camera won't answer when asked for these; it sends them on its own (on start-up and when they change), so the helper listens and keeps the latest reading, even across restarts (up to an hour old).
-- **Day/Night switch:** Night forces infrared on (black and white). Day sets the camera back to auto, so IR still comes on when it's dark.
-- **Mute** (lights up when muted): sound is on by default. Browsers may block sound until your first touch, and it switches on then.
-- **Talk** (hold): sends your voice to the camera's speaker. It only appears when the app runs on https, because browsers only allow the microphone there. On the plain http setup it's hidden.
-- **D-pad:** hold to move the camera, release to stop. It also stops on its own after 4 s.
-- On Android the first tap hides Chrome's address bar (fullscreen). Browsers need that tap; they won't go fullscreen on their own.
-- It reconnects by itself after a drop, or when you switch back to it.
-- The app shell is cached by a service worker (https only), so it opens instantly even with no network. When a new version is out, tap "Update ready".
+- **Day / Night switch:** Day leaves night vision on auto; Night forces infrared on.
+- **Mute:** sound is on by default; Mute lights up when muted.
+- **Talk:** hold to speak through the camera.
+- **D-pad:** hold an arrow to move the camera, release to stop (it stops by itself after 4 seconds).
+- **LCD:** room temperature and humidity, as last reported by the camera.
 
-## Updating
+## Limits
 
-Push to `main`, then run `./update.sh` on the PC.
+- Everything goes through Tuya's cloud, so the app needs internet at both ends. The Tuya Smart app still works as a backup viewer.
+- Cloudflare's free plan allows 100,000 relay calls a day; the app uses a few per minute while open.

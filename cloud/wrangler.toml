@@ -1,0 +1,9 @@
+# Deploy from this folder with:  npx wrangler deploy
+# Secrets (once):  npx wrangler secret put TUYA_CLIENT_ID   (and TUYA_CLIENT_SECRET, TUYA_DEVICE_ID, APP_KEY)
+name = "baby-cam"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+TUYA_REGION = "eu"                          # Central Europe; see the README if your project uses another data center
+ALLOWED_ORIGIN = "https://djgraver.github.io"
