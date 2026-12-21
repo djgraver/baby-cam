@@ -1,5 +1,5 @@
 // Offline-first app shell. Bump VERSION on every release; the app then shows "Update ready · tap".
-const VERSION = "app-v15";
+const VERSION = "app-v16";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", e => {

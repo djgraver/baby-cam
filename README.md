@@ -1,4 +1,4 @@
-# Baby Cam (v15, cloud)
+# Baby Cam (v16, cloud)
 
 A one-screen phone app for the Maxi-Cosi CS09S. It shows live video and has sound on/off, hold-to-talk, the front light on/off, night mode on/off, pan/tilt (hold an arrow to move) and the room temperature and humidity. It works at home and away, and needs **no computer at home**.
 

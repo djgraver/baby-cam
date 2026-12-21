@@ -104,7 +104,7 @@
 <body>
 <div id="app">
   <div id="screen">
-    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE</span></div>
+    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE · v16</span></div>
     <div id="view">
       <video id="v" autoplay playsinline muted></video>
       <div id="status">Connecting…</div>
@@ -389,15 +389,20 @@ document.querySelectorAll("#pad button").forEach(b => {
 });
 document.addEventListener("contextmenu", e => e.preventDefault());
 
-// ---------- Fullscreen + landscape lock where the browser allows it (Android) ----------
-// Hides Chrome's address bar on the first tap (and again after you come back to the app).
-// Uses pointerup because a touch only counts as a user gesture when the finger lifts.
-document.addEventListener("pointerup", () => {
-  const de = document.documentElement;
-  if (!document.fullscreenElement && de.requestFullscreen && !matchMedia("(display-mode: fullscreen)").matches) {
-    de.requestFullscreen({ navigationUI: "hide" }).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock("landscape")).catch(() => {});
-  }
-}, { capture: true });
+// ---------- Fullscreen ----------
+// Installed with this manifest, the app opens fullscreen by itself. An older install that opens in a
+// plain app window goes fullscreen on the first tap. In a normal browser tab we leave the page alone,
+// so you can still reload it and use Chrome's menu.
+if (matchMedia("(display-mode: standalone)").matches) {
+  document.addEventListener("pointerup", () => {
+    const de = document.documentElement;
+    if (!document.fullscreenElement && de.requestFullscreen) {
+      de.requestFullscreen({ navigationUI: "hide" }).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock("landscape")).catch(() => {});
+    }
+  }, { capture: true });
+}
+if (screen.orientation && screen.orientation.lock && matchMedia("(display-mode: fullscreen)").matches)
+  screen.orientation.lock("landscape").catch(() => {});
 
 // ---------- Offline-first shell + tap-to-update ----------
 if ("serviceWorker" in navigator) {
