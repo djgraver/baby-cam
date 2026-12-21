@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Baby cam helper (v10): serves the PWA, proxies WebRTC signalling to go2rtc,
+"""Baby cam helper (v11): serves the PWA, proxies WebRTC signalling to go2rtc,
 and sends night-mode / pan-tilt commands to the camera over the Tuya LAN protocol.
 
 Run:            python3 app.py
@@ -103,7 +103,16 @@ class Camera:
         return self._call(get) or {}
 
     def night(self, on):
-        self.set(DP_NIGHT, NIGHT_ON if on else NIGHT_OFF)
+        # Wait for the camera's acknowledgement so the app knows the switch took effect.
+        value = NIGHT_ON if on else NIGHT_OFF
+        def send(d):
+            r = d.set_value(DP_NIGHT, value, nowait=False)
+            # A timeout waiting for the reply (tinytuya error 902) still means the command was sent.
+            if isinstance(r, dict) and str(r.get("Err")) == "902":
+                return None
+            return r
+        self._call(send)
+        self.last_dps[str(DP_NIGHT)] = value
 
     def ptz(self, direction):
         if self.stop_timer:

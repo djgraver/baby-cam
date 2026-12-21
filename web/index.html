@@ -26,8 +26,8 @@
 
   /* Always landscape: if the phone is upright, rotate the whole console 90°. */
   #app{position:fixed;left:0;top:0;width:100vw;height:100vh;width:100dvw;height:100dvh;
-    display:flex;box-sizing:border-box;gap:10px;
-    padding:calc(8px + var(--st)) calc(10px + var(--sr)) calc(8px + var(--sb)) calc(10px + var(--sl));
+    display:flex;box-sizing:border-box;gap:8px;
+    padding:calc(4px + var(--st)) calc(8px + var(--sr)) calc(4px + var(--sb)) calc(6px + var(--sl));
     background:linear-gradient(160deg,#d3cfc7,var(--shell) 40%,var(--shell-dark))}
   @media (orientation: portrait){
     #app{width:100vh;height:100vw;width:100dvh;height:100dvw;transform:rotate(90deg) translateY(-100%);transform-origin:top left;
@@ -36,22 +36,21 @@
 
   /* Screen + bezel */
   #screen{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--bezel);
-    border-radius:10px 10px 44px 10px;padding:8px 22px 14px;box-sizing:border-box;box-shadow:inset 0 2px 6px rgba(0,0,0,.45)}
-  #bar{display:flex;align-items:center;gap:6px;color:#c9cbe0;font-size:9px;letter-spacing:.12em;padding:0 2px 6px;font-style:italic}
+    border-radius:8px 8px 30px 8px;padding:3px 7px 7px;box-sizing:border-box;box-shadow:inset 0 2px 6px rgba(0,0,0,.45)}
+  #bar{display:flex;align-items:center;gap:6px;color:#c9cbe0;font-size:8px;letter-spacing:.12em;padding:1px 4px 3px;font-style:italic}
   #bar .line{flex:1;height:2px;background:linear-gradient(90deg,#8b2a55,#8b2a55 50%,#2b3a8b 50%)}
   #led{width:8px;height:8px;border-radius:50%;background:var(--off);box-shadow:0 0 6px var(--off);flex:none}
   #led.live{background:var(--live);box-shadow:0 0 8px var(--live)}
-  #view{position:relative;flex:1;min-height:0;background:#000;border-radius:3px;overflow:hidden}
+  #view{position:relative;flex:1;min-height:0;background:#000;border-radius:3px 3px 24px 3px;overflow:hidden}
   video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
   #status{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#ddd;font-size:13px;
     padding:8px 14px;border-radius:16px;background:rgba(0,0,0,.6);text-align:center;max-width:80%;transition:opacity .2s;pointer-events:none}
   #status.hide{opacity:0}
   #update{position:absolute;left:50%;top:8px;transform:translateX(-50%);display:none;background:var(--glow);color:#000;
     border:0;border-radius:14px;padding:6px 12px;font:700 12px system-ui,sans-serif}
-  #brand{color:var(--ink);font:italic 800 13px/1 system-ui,sans-serif;letter-spacing:.02em;padding:7px 0 0 4px}
 
   /* Control column */
-  #ctl{flex:none;width:clamp(150px,25vw,230px);display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;color:var(--ink)}
+  #ctl{flex:none;width:clamp(128px,21vw,200px);display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;color:var(--ink)}
   .lbl{font:italic 800 10px/1 system-ui,sans-serif;letter-spacing:.08em;color:var(--ink);text-transform:uppercase}
 
   /* Mini LCD readout: temperature + humidity */
@@ -68,6 +67,9 @@
     box-shadow:0 1px 2px rgba(0,0,0,.5);transition:left .15s}
   #night.on .knob{left:31px}
   #night.on .track{background:#2b3a8b}
+  #night:disabled{cursor:wait}
+  #night:disabled .knob{animation:busy .6s ease-in-out infinite alternate}
+  @keyframes busy{to{opacity:.35}}
 
   /* Round buttons */
   #btns{display:flex;gap:16px;transform:rotate(-22deg)}
@@ -97,13 +99,12 @@
 <body>
 <div id="app">
   <div id="screen">
-    <div id="bar"><span id="led"></span><span>BABY MONITOR</span><span class="line"></span><span>LIVE</span></div>
+    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE</span></div>
     <div id="view">
       <video id="v" autoplay playsinline muted></video>
       <div id="status">Connecting…</div>
       <button id="update">Update ready · tap</button>
     </div>
-    <div id="brand">Baby Cam</div>
   </div>
 
   <div id="ctl">
@@ -204,7 +205,8 @@ function playWithSound() {
   v.play().catch(() => { v.muted = true; showMute(); v.play().catch(() => {}); }).finally(showMute);
 }
 // Browsers may block sound until the first touch; unmute on it unless you chose Mute.
-document.addEventListener("pointerdown", () => { if (!userMuted && v.muted && !talking) { v.muted = false; showMute(); } }, { capture: true });
+// (pointerup, not pointerdown: on touch screens only the release counts as a user gesture)
+document.addEventListener("pointerup", () => { if (!userMuted && v.muted && !talking) { v.muted = false; showMute(); v.play().catch(() => {}); } }, { capture: true });
 muteBtn.addEventListener("click", () => {
   userMuted = !v.muted; localStorage.muted = userMuted ? "1" : "0";
   v.muted = userMuted; showMute(); v.play().catch(() => {});
@@ -245,13 +247,17 @@ talkBtn.addEventListener("pointerdown", talkStart);
 const nightBtn = $("night");
 function showNight(on) { nightBtn.classList.toggle("on", !!on); localStorage.night = on ? "1" : "0"; }
 showNight(localStorage.night === "1");
+// The switch stays disabled until the camera confirms the change.
 nightBtn.addEventListener("click", async () => {
+  if (nightBtn.disabled) return;
   const want = !nightBtn.classList.contains("on");
   showNight(want);
+  nightBtn.disabled = true;
   try {
-    const r = await req("ctl/night", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: want }) });
+    const r = await req("ctl/night", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: want }) }, 8000);
     if (!r.ok) throw 0;
   } catch (e) { showNight(!want); setStatus("Couldn't switch night mode"); setTimeout(() => setStatus(""), 2000); }
+  finally { nightBtn.disabled = false; }
 });
 // Room readout (cached so it shows instantly, refreshed every minute)
 function showRoom(t, h) {
@@ -286,12 +292,14 @@ document.querySelectorAll("#pad button").forEach(b => {
 document.addEventListener("contextmenu", e => e.preventDefault());
 
 // ---------- Fullscreen + landscape lock where the browser allows it (Android) ----------
-document.addEventListener("pointerdown", () => {
+// Hides Chrome's address bar on the first tap (and again after you come back to the app).
+// Uses pointerup because a touch only counts as a user gesture when the finger lifts.
+document.addEventListener("pointerup", () => {
   const de = document.documentElement;
   if (!document.fullscreenElement && de.requestFullscreen && !matchMedia("(display-mode: fullscreen)").matches) {
     de.requestFullscreen({ navigationUI: "hide" }).then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock("landscape")).catch(() => {});
   }
-}, { once: true });
+}, { capture: true });
 
 // ---------- Offline-first shell + tap-to-update ----------
 if ("serviceWorker" in navigator) {
