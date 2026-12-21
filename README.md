@@ -1,6 +1,6 @@
-# Baby Cam (v14, cloud)
+# Baby Cam (v15, cloud)
 
-A one-screen phone app for the Maxi-Cosi CS09S. It shows live video and has sound on/off, hold-to-talk, night mode on/off, pan/tilt (hold an arrow to move) and the room temperature and humidity. It works at home and away, and needs **no computer at home**.
+A one-screen phone app for the Maxi-Cosi CS09S. It shows live video and has sound on/off, hold-to-talk, the front light on/off, night mode on/off, pan/tilt (hold an arrow to move) and the room temperature and humidity. It works at home and away, and needs **no computer at home**.
 
 ```
 phone app (GitHub Pages, https) ──handshake, buttons──▶ relay (Cloudflare Worker, free) ──signed calls──▶ Tuya cloud ──▶ camera
@@ -55,7 +55,7 @@ Check that the relay can see the camera (works in fish and bash; put in your pas
 curl -H "X-Key: YOUR-PASSCODE" https://baby-cam.YOUR-NAME.workers.dev/api/diag
 ```
 
-It shows the camera's name and online state, its datapoints (night mode is 108, pan/tilt 119 and 116, temperature 142, humidity 143) and whether Tuya offers WebRTC video for it. An error there names the step that failed.
+It shows the camera's name and online state, its datapoints (front light is 101, night mode 108, pan/tilt 119 and 116, temperature 142, humidity 143) and whether Tuya offers WebRTC video for it. An error there names the step that failed.
 
 **Command-line alternative** (instead of steps 2 to 4), on CachyOS:
 
@@ -88,6 +88,7 @@ The app always shows in landscape: hold the phone sideways. If your phone is upr
 
 - **Day / Night switch:** Day leaves night vision on auto; Night forces infrared on.
 - **Mute:** sound is on by default; Mute lights up when muted.
+- **Light:** turns the camera's front status light on or off; it lights up when on.
 - **Talk:** hold to speak through the camera.
 - **D-pad:** hold an arrow to move the camera, release to stop (it stops by itself after 4 seconds).
 - **LCD:** room temperature and humidity, as last reported by the camera.

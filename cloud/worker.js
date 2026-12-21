@@ -1,4 +1,4 @@
-// Baby Cam relay (v14): a Cloudflare Worker that lets the phone app talk to the camera
+// Baby Cam relay (v15): a Cloudflare Worker that lets the phone app talk to the camera
 // through Tuya's cloud, with no computer at home.
 //
 // It holds the Tuya cloud-project secret (which must never be in the public web page),
@@ -18,8 +18,9 @@
 //   GET  /api/ice       -> { iceServers }                 Tuya's STUN/TURN servers
 //   POST /api/offer     { sdp, candidates[], session }   -> { sdp, candidates[] }
 //   POST /api/hangup    { session }
-//   GET  /api/state     -> { night, temp, humidity, online }
+//   GET  /api/state     -> { night, light, temp, humidity, online }
 //   POST /api/night     { on }
+//   POST /api/light     { on }                         front status light
 //   POST /api/ptz       { dir: up|down|left|right|stop }
 //   GET  /api/diag      -> what the Tuya cloud reports for the camera (for setup checks)
 
@@ -36,12 +37,12 @@ const HOSTS = {
 
 // Camera datapoints (same as the home-PC helper used). Looked up by number in the cloud's
 // thing model, so the code names Tuya uses for this camera don't matter.
-const DP = { night: 108, ptz: 119, ptzStop: 116, temp: 142, humidity: 143 };
+const DP = { light: 101, night: 108, ptz: 119, ptzStop: 116, temp: 142, humidity: 143 };
 const NIGHT_ON = "2";   // IR forced on
 const NIGHT_OFF = "0";  // auto
 const PTZ_DIRS = { up: "0", right: "2", down: "4", left: "6" };
 // Standard Tuya camera codes, used only if the thing model doesn't list a datapoint.
-const FALLBACK_CODES = { 108: "nightvision", 119: "ptz_control", 116: "ptz_stop", 142: "temperature", 143: "humidity" };
+const FALLBACK_CODES = { 101: "basic_indicator", 108: "nightvision", 119: "ptz_control", 116: "ptz_stop", 142: "temperature", 143: "humidity" };
 
 // ---------------------------------------------------------------------------------------
 // HTTP entry point
@@ -66,6 +67,7 @@ export default {
         case "POST /api/offer":  return json(await tuya.offer(body));
         case "POST /api/hangup": ctx.waitUntil(tuya.hangup(body).catch(() => {})); return json({ ok: true });
         case "GET /api/state":   return json(await tuya.state());
+        case "POST /api/light":  await tuya.setDp(DP.light, !!body.on); return json({ light: !!body.on });
         case "POST /api/night":  await tuya.setDp(DP.night, body.on ? NIGHT_ON : NIGHT_OFF); return json({ night: !!body.on });
         case "POST /api/ptz": {
           if (body.dir === "stop") await tuya.setDp(DP.ptzStop, true);
@@ -264,6 +266,7 @@ class Tuya {
     const night = byDp[DP.night];
     return {
       night: night === undefined ? null : String(night) === NIGHT_ON,
+      light: typeof byDp[DP.light] === "boolean" ? byDp[DP.light] : null,
       temp: num(byDp[DP.temp]), humidity: num(byDp[DP.humidity]), online: !!dev.online,
     };
   }
