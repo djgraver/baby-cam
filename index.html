@@ -109,7 +109,7 @@
 <body>
 <div id="app">
   <div id="screen">
-    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE · v21</span></div>
+    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE · v22</span></div>
     <div id="view">
       <video id="v" autoplay playsinline muted></video>
       <div id="status">Connecting…</div>
@@ -235,7 +235,7 @@ async function connect() {
     p.onconnectionstatechange = () => {
       if (p !== pc) return;
       led.classList.toggle("live", p.connectionState === "connected");
-      if (p.connectionState === "connected") retryDelay = 1500;
+      if (p.connectionState === "connected") { retryDelay = 1500; loadState(); }
       if (p.connectionState === "failed" || p.connectionState === "disconnected") retry("Reconnecting…");
     };
     const gathered = gather(p, 2500);
@@ -369,13 +369,19 @@ function showRoom(t, h) {
   if (typeof h === "number") { $("hum").firstChild.nodeValue = Math.round(h); localStorage.hum = h; }
 }
 if (localStorage.temp) showRoom(+localStorage.temp, +localStorage.hum);
-async function loadState() {
+// Camera state (night, light, room). The first call can be slow while the relay wakes up, so give it
+// time and retry soon if it fails; until then the buttons show what they showed last time.
+let stateRetry = null;
+async function loadState(tries = 4) {
+  clearTimeout(stateRetry);
   try {
-    const s = await api("state");
+    const s = await api("state", undefined, 12000);
     if (typeof s.night === "boolean") showNight(s.night);
     if (typeof s.light === "boolean") showLight(s.light);
     showRoom(s.temp, s.humidity);
-  } catch (e) {}
+  } catch (e) {
+    if (tries > 1 && !(e instanceof AuthError)) stateRetry = setTimeout(() => loadState(tries - 1), 3000);
+  }
 }
 setInterval(() => { if (!document.hidden) loadState(); }, 60000);
 
