@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Baby cam helper (v11): serves the PWA, proxies WebRTC signalling to go2rtc,
+"""Baby cam helper (v12): serves the PWA, proxies WebRTC signalling to go2rtc,
 and sends night-mode / pan-tilt commands to the camera over the Tuya LAN protocol.
 
 Run:            python3 app.py
@@ -62,6 +62,7 @@ class Camera:
             import tinytuya
             d = tinytuya.Device(DEV_ID, CAM_IP, LOCAL_KEY, version=TUYA_VERSION,
                                 persist=True, connection_timeout=3, connection_retry_limit=1)
+            d.set_socketTimeout(0.5)
             self.dev = d
         return self.dev
 
@@ -91,14 +92,17 @@ class Camera:
         return res
 
     def status(self):
-        # This camera returns an empty status(); it only reports DPs when asked with updatedps.
+        # This camera returns an empty status() and answers updatedps asynchronously:
+        # ask, then collect whatever it pushes for up to ~1.5 s.
+        want = (DP_NIGHT, DP_TEMP, DP_HUMIDITY)
         def get(d):
             dps = {}
-            for r in (d.updatedps([int(DP_NIGHT), int(DP_TEMP), int(DP_HUMIDITY)]), d.status()):
-                if isinstance(r, dict):
-                    dps.update(r.get("dps") or {})
-            if dps:
-                self.last_dps.update(dps)
+            merge = lambda r: dps.update((r.get("dps") or {}) if isinstance(r, dict) else {})
+            merge(d.updatedps([int(k) for k in want]))
+            end = time.time() + 1.5
+            while time.time() < end and not all(k in dps for k in want):
+                merge(d.receive())
+            self.last_dps.update(dps)
             return {"dps": dict(self.last_dps)}
         return self._call(get) or {}
 
