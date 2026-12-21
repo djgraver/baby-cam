@@ -1,9 +1,11 @@
 // Offline-first app shell. Bump VERSION on every release; the app then shows "Update ready · tap".
-const VERSION = "app-v18";
+const VERSION = "app-v19";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)));
+  // cache: "reload" skips the browser's HTTP cache (GitHub Pages lets it keep files for 10 minutes),
+  // so a new version never stores the previous version's page.
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "reload" })))));
   // No skipWaiting here: the page asks for it when you tap the update prompt.
 });
 self.addEventListener("activate", e => {
