@@ -72,13 +72,13 @@
   @keyframes busy{to{opacity:.35}}
 
   /* Round buttons */
-  #btns{display:flex;gap:16px;transform:rotate(-22deg)}
+  #btns{display:flex;gap:10px;transform:rotate(-22deg)}
   .rb{display:flex;flex-direction:column;align-items:center;gap:6px}
-  .rb button{all:unset;box-sizing:border-box;width:52px;height:52px;border-radius:50%;display:grid;place-items:center;cursor:pointer;color:#f6d9e6;
+  .rb button{all:unset;box-sizing:border-box;width:min(46px,12vh);height:min(46px,12vh);border-radius:50%;display:grid;place-items:center;cursor:pointer;color:#f6d9e6;
     background:radial-gradient(circle at 35% 30%,var(--btn-hi),var(--btn));box-shadow:0 3px 0 #5a1030,0 4px 6px rgba(0,0,0,.35)}
   .rb button:active,.rb button.held{transform:translateY(2px);box-shadow:0 1px 0 #5a1030}
   .rb button.lit{background:radial-gradient(circle at 35% 30%,#fff6c8,var(--glow));color:#5a3a00;box-shadow:0 3px 0 #a07800,0 0 14px var(--glow)}
-  .rb button:disabled{filter:grayscale(1) opacity(.5)}
+  .rb button:disabled{cursor:wait;animation:busy .6s ease-in-out infinite alternate}
   .rb svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
   .rb .lbl{transform:rotate(22deg)}
 
@@ -116,6 +116,9 @@
       <div class="rb"><button id="mute" aria-label="Mute">
         <svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path class="wave" d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/><path class="x" d="m16 9 6 6m0-6-6 6" style="display:none"/></svg>
       </button><span class="lbl">Mute</span></div>
+      <div class="rb"><button id="light" aria-label="Front light">
+        <svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
+      </button><span class="lbl">Light</span></div>
       <div class="rb"><button id="talk" aria-label="Hold to talk">
         <svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></svg>
       </button><span class="lbl">Talk</span></div>
@@ -243,6 +246,22 @@ function talkEnd() {
 talkBtn.addEventListener("pointerdown", talkStart);
 ["pointerup", "pointercancel", "lostpointercapture"].forEach(ev => talkBtn.addEventListener(ev, talkEnd));
 
+// ---------- Front light (lights up when on; locked until the camera confirms) ----------
+const lightBtn = $("light");
+function showLight(on) { lightBtn.classList.toggle("lit", !!on); localStorage.light = on ? "1" : "0"; }
+showLight(localStorage.light === "1");
+lightBtn.addEventListener("click", async () => {
+  if (lightBtn.disabled) return;
+  const want = !lightBtn.classList.contains("lit");
+  showLight(want);
+  lightBtn.disabled = true;
+  try {
+    const r = await req("ctl/light", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: want }) }, 8000);
+    if (!r.ok) throw 0;
+  } catch (e) { showLight(!want); setStatus("Couldn't switch the light"); setTimeout(() => setStatus(""), 2000); }
+  finally { lightBtn.disabled = false; }
+});
+
 // ---------- Day / night switch ----------
 const nightBtn = $("night");
 function showNight(on) { nightBtn.classList.toggle("on", !!on); localStorage.night = on ? "1" : "0"; }
@@ -269,6 +288,7 @@ async function loadState() {
   try {
     const s = await (await req("ctl/state")).json();
     if (typeof s.night === "boolean") showNight(s.night);
+    if (typeof s.light === "boolean") showLight(s.light);
     showRoom(s.temp, s.humidity);
   } catch (e) {}
 }

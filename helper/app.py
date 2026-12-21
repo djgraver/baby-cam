@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Baby cam helper (v13): serves the PWA, proxies WebRTC signalling to go2rtc,
+"""Baby cam helper (v14): serves the PWA, proxies WebRTC signalling to go2rtc,
 and sends night-mode / pan-tilt commands to the camera over the Tuya LAN protocol.
 
 Run:            python3 app.py
@@ -42,6 +42,7 @@ PTZ_DIRS = {
     "down": env("PTZ_DOWN", "4"),
     "left": env("PTZ_LEFT", "6"),
 }
+DP_LIGHT = env("DP_LIGHT", "101")        # front status light, bool
 DP_TEMP = env("DP_TEMP", "142")          # °C, plain integer
 DP_HUMIDITY = env("DP_HUMIDITY", "143")  # %, plain integer
 ROOM_FILE = os.path.join(os.path.dirname(WEB_DIR), ".room.json")  # last reading, kept across restarts
@@ -107,11 +108,13 @@ class Camera:
             self.last_dps.update(r.get("dps") or {})
 
     def status(self):
-        # This camera returns an empty status(); it reports night mode when asked with updatedps,
+        # This camera returns an empty status(); it reports night mode and the light when asked with updatedps,
         # one DP per message. Temperature and humidity can't be asked for: see listen().
         # (Don't updatedps a wide range of DPs: that can make the camera restart.)
         def get(d):
-            r = d.updatedps([int(DP_NIGHT)], nowait=True)
+            want = (DP_NIGHT, DP_LIGHT)
+            got = set()
+            r = d.updatedps([int(k) for k in want], nowait=True)
             if isinstance(r, dict) and r.get("Error"):
                 return r
             end = time.time() + 1
@@ -120,7 +123,8 @@ class Camera:
                 if isinstance(r, dict) and r.get("Error"):
                     return r
                 self._merge(r)
-                if DP_NIGHT in ((r or {}).get("dps") or {}) or time.time() >= end:
+                got.update(k for k in want if k in ((r or {}).get("dps") or {}))
+                if len(got) == len(want) or time.time() >= end:
                     break
             return {"dps": dict(self.last_dps)}
         return self._call(get) or {}
@@ -169,17 +173,22 @@ class Camera:
                 time.sleep(5)
 
     def night(self, on):
-        # Wait for the camera's acknowledgement so the app knows the switch took effect.
-        value = NIGHT_ON if on else NIGHT_OFF
+        self.set_confirmed(DP_NIGHT, NIGHT_ON if on else NIGHT_OFF)
+
+    def light(self, on):
+        self.set_confirmed(DP_LIGHT, bool(on))
+
+    def set_confirmed(self, dp, value):
+        # Wait for the camera's acknowledgement so the app knows the change took effect.
         def send(d):
-            r = d.set_value(DP_NIGHT, value, nowait=False)
+            r = d.set_value(dp, value, nowait=False)
             self._merge(r)
             # A timeout waiting for the reply (tinytuya error 902) still means the command was sent.
             if isinstance(r, dict) and str(r.get("Err")) == "902":
                 return None
             return r
         self._call(send)
-        self.last_dps[str(DP_NIGHT)] = value
+        self.last_dps[str(dp)] = value
 
     def ptz(self, direction):
         if self.stop_timer:
@@ -238,7 +247,9 @@ class Handler(SimpleHTTPRequestHandler):
                 dps = cam.status().get("dps", {})
                 night = dps.get(DP_NIGHT)
                 num = lambda k: dps.get(k) if isinstance(dps.get(k), (int, float)) else None
+                light = dps.get(DP_LIGHT)
                 return self._json(200, {"night": None if night is None else str(night) == NIGHT_ON,
+                                        "light": light if isinstance(light, bool) else None,
                                         "temp": num(DP_TEMP), "humidity": num(DP_HUMIDITY)})
             except Exception as e:
                 return self._json(503, {"error": str(e)})
@@ -253,6 +264,10 @@ class Handler(SimpleHTTPRequestHandler):
                 on = bool(json.loads(self._body() or b"{}").get("on"))
                 cam.night(on)
                 return self._json(200, {"night": on})
+            if path == "/ctl/light":
+                on = bool(json.loads(self._body() or b"{}").get("on"))
+                cam.light(on)
+                return self._json(200, {"light": on})
             if path == "/ctl/ptz":
                 d = json.loads(self._body() or b"{}").get("dir")
                 if d not in (*PTZ_DIRS, "stop"):
