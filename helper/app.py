@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Baby cam helper (v3): serves the PWA, proxies WebRTC signalling to go2rtc,
+"""Baby cam helper (v10): serves the PWA, proxies WebRTC signalling to go2rtc,
 and sends night-mode / pan-tilt commands to the camera over the Tuya LAN protocol.
 
 Run:            python3 app.py
@@ -41,6 +41,8 @@ PTZ_DIRS = {
     "down": env("PTZ_DOWN", "4"),
     "left": env("PTZ_LEFT", "6"),
 }
+DP_TEMP = env("DP_TEMP", "142")          # °C, plain integer
+DP_HUMIDITY = env("DP_HUMIDITY", "143")  # %, plain integer
 PTZ_MAX_SECONDS = float(env("PTZ_MAX_SECONDS", "4"))  # safety stop if the release is lost
 
 
@@ -92,7 +94,7 @@ class Camera:
         # This camera returns an empty status(); it only reports DPs when asked with updatedps.
         def get(d):
             dps = {}
-            for r in (d.updatedps([int(DP_NIGHT)]), d.status()):
+            for r in (d.updatedps([int(DP_NIGHT), int(DP_TEMP), int(DP_HUMIDITY)]), d.status()):
                 if isinstance(r, dict):
                     dps.update(r.get("dps") or {})
             if dps:
@@ -159,7 +161,9 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 dps = cam.status().get("dps", {})
                 night = dps.get(DP_NIGHT)
-                return self._json(200, {"night": None if night is None else str(night) == NIGHT_ON})
+                num = lambda k: dps.get(k) if isinstance(dps.get(k), (int, float)) else None
+                return self._json(200, {"night": None if night is None else str(night) == NIGHT_ON,
+                                        "temp": num(DP_TEMP), "humidity": num(DP_HUMIDITY)})
             except Exception as e:
                 return self._json(503, {"error": str(e)})
         return super().do_GET()

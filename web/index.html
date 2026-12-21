@@ -54,6 +54,13 @@
   #ctl{flex:none;width:clamp(150px,25vw,230px);display:flex;flex-direction:column;align-items:center;justify-content:space-evenly;color:var(--ink)}
   .lbl{font:italic 800 10px/1 system-ui,sans-serif;letter-spacing:.08em;color:var(--ink);text-transform:uppercase}
 
+  /* Mini LCD readout: temperature + humidity */
+  #lcd{display:flex;gap:10px;align-items:center;padding:5px 10px;border-radius:4px 4px 12px 4px;background:var(--bezel);
+    box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
+  #lcd .glass{display:flex;gap:12px;padding:4px 8px;background:#9bbc0f;border-radius:2px;box-shadow:inset 0 0 4px rgba(15,56,15,.6);
+    font:700 15px/1 ui-monospace,"SF Mono",Menlo,Consolas,monospace;color:#0f380f;letter-spacing:.04em}
+  #lcd .glass small{font-size:9px;opacity:.75;margin-left:1px}
+
   /* Day / night slide switch */
   #night{all:unset;display:flex;align-items:center;gap:7px;cursor:pointer}
   #night .track{position:relative;width:58px;height:22px;border-radius:11px;background:#8f8a80;box-shadow:inset 0 2px 4px rgba(0,0,0,.4)}
@@ -100,6 +107,8 @@
   </div>
 
   <div id="ctl">
+    <div id="lcd" aria-label="Room temperature and humidity"><div class="glass"><span id="temp">--<small>°C</small></span><span id="hum">--<small>%</small></span></div></div>
+
     <button id="night" aria-label="Day / night"><span class="lbl">Day</span><span class="track"><span class="knob"></span></span><span class="lbl">Night</span></button>
 
     <div id="btns">
@@ -244,9 +253,20 @@ nightBtn.addEventListener("click", async () => {
     if (!r.ok) throw 0;
   } catch (e) { showNight(!want); setStatus("Couldn't switch night mode"); setTimeout(() => setStatus(""), 2000); }
 });
-async function loadState() {
-  try { const s = await (await req("ctl/state")).json(); if (typeof s.night === "boolean") showNight(s.night); } catch (e) {}
+// Room readout (cached so it shows instantly, refreshed every minute)
+function showRoom(t, h) {
+  if (typeof t === "number") { $("temp").firstChild.nodeValue = Math.round(t); localStorage.temp = t; }
+  if (typeof h === "number") { $("hum").firstChild.nodeValue = Math.round(h); localStorage.hum = h; }
 }
+if (localStorage.temp) showRoom(+localStorage.temp, +localStorage.hum);
+async function loadState() {
+  try {
+    const s = await (await req("ctl/state")).json();
+    if (typeof s.night === "boolean") showNight(s.night);
+    showRoom(s.temp, s.humidity);
+  } catch (e) {}
+}
+setInterval(() => { if (!document.hidden) loadState(); }, 60000);
 
 // ---------- D-pad: hold to move, release to stop ----------
 function ptz(dir) {
