@@ -109,7 +109,7 @@
 <body>
 <div id="app">
   <div id="screen">
-    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE · v22</span></div>
+    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE · v23</span></div>
     <div id="view">
       <video id="v" autoplay playsinline muted></video>
       <div id="status">Connecting…</div>
@@ -274,25 +274,25 @@ document.addEventListener("visibilitychange", () => {
 addEventListener("online", () => { if (!pc || pc.connectionState !== "connected") connect(); });
 addEventListener("pagehide", hangup);
 
-// ---------- Sound: on by default, Mute lights up when muted ----------
+// ---------- Sound: always starts on; Mute lights up only when you mute ----------
+// Browsers block sound until the first touch on the page. The button still shows "sound on" then,
+// and the sound starts with your first tap anywhere.
 const muteBtn = $("mute");
-let userMuted = localStorage.muted === "1";
+let userMuted = false;
 function showMute() {
-  const m = v.muted;
-  muteBtn.classList.toggle("lit", m);
-  muteBtn.querySelector(".wave").style.display = m ? "none" : "";
-  muteBtn.querySelector(".x").style.display = m ? "" : "none";
+  muteBtn.classList.toggle("lit", userMuted);
+  muteBtn.querySelector(".wave").style.display = userMuted ? "none" : "";
+  muteBtn.querySelector(".x").style.display = userMuted ? "" : "none";
 }
 function playWithSound() {
   v.muted = userMuted;
-  v.play().catch(() => { v.muted = true; showMute(); v.play().catch(() => {}); }).finally(showMute);
+  v.play().catch(() => { v.muted = true; v.play().catch(() => {}); });
 }
-// Browsers may block sound until the first touch; unmute on it unless you chose Mute.
 // (pointerup, not pointerdown: on touch screens only the release counts as a user gesture)
-document.addEventListener("pointerup", () => { if (!userMuted && v.muted && !talking) { v.muted = false; showMute(); v.play().catch(() => {}); } }, { capture: true });
+document.addEventListener("pointerup", () => { if (!userMuted && v.muted && !talking) { v.muted = false; v.play().catch(() => {}); } }, { capture: true });
 muteBtn.addEventListener("click", () => {
-  userMuted = !v.muted; localStorage.muted = userMuted ? "1" : "0";
-  v.muted = userMuted; showMute(); v.play().catch(() => {});
+  userMuted = !userMuted;
+  v.muted = userMuted || talking; showMute(); v.play().catch(() => {});
 });
 
 // ---------- Push to talk ----------
