@@ -161,7 +161,7 @@
 <body>
 <div id="app">
   <div id="screen">
-    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span>LIVE · v25</span></div>
+    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span id="ver">LIVE · v26</span></div>
     <div id="view">
       <video id="v" autoplay playsinline muted></video>
       <div id="status">Connecting…</div>
@@ -207,8 +207,8 @@ const RELAY = "https://baby-cam.djgraver.workers.dev";
 
 const $ = id => document.getElementById(id);
 const v = $("v"), statusEl = $("status"), led = $("led");
-let pc = null, session = null, connecting = false, retryTimer = null, retryDelay = 1500, lastT = -1, stall = 0;
-let audioSender = null, micTrack = null, ice = null;
+let pc = null, session = null, connecting = false, retryTimer = null, retryDelay = 1500, lastT = -1, stall = 0, gotFrame = false;
+let audioSender = null, micTrack = null;
 
 function setStatus(t) { statusEl.textContent = t || ""; statusEl.classList.toggle("hide", !t); }
 
@@ -250,17 +250,101 @@ async function api(path, body, ms = 6000, opts = {}) {
 }
 
 // ---------- Video (WebRTC straight from the camera; the relay only passes the handshake) ----------
-async function getIce() {
-  // Tuya's STUN/TURN servers; their logins last a while, so reuse them for 10 minutes.
-  if (!ice || Date.now() - ice.at > 600e3) ice = { at: Date.now(), servers: (await api("ice")).iceServers };
-  return ice.servers;
+// Tuya's STUN/TURN servers; their logins last a while, so reuse them for 10 minutes, also after reopening.
+function savedIce() {
+  try { const i = JSON.parse(localStorage.getItem("babycamIce")); return Date.now() - i.at < 600e3 ? i.servers : null; } catch (e) { return null; }
+}
+function saveIce(servers) { localStorage.setItem("babycamIce", JSON.stringify({ at: Date.now(), servers })); return servers; }
+
+// How long each step of the last start took. Tap the version in the top bar to see it.
+let marks = [];
+function mark(name, p) { if (p === pc && !marks.some(m => m[0] === name)) marks.push([name, performance.now()]); }
+$("ver").addEventListener("click", () => {
+  if (marks.length < 2) return;
+  const text = marks.slice(1).map(m => `${m[0]} ${((m[1] - marks[0][1]) / 1000).toFixed(1)}s`).join(" · ");
+  setStatus(text); setTimeout(() => { if (statusEl.textContent === text) setStatus(""); }, 8000);
+});
+
+const bareSdp = p => p.localDescription.sdp.replace(/\r\na=(candidate|end-of-candidates)[^\r\n]*/g, "");
+// The camera's candidates all belong to the first (bundled) media section.
+const addCandidate = (p, c) => p.addIceCandidate({ candidate: c, sdpMid: p.getTransceivers()[0].mid || "0", sdpMLineIndex: 0 }).catch(() => {});
+
+// The handshake over a WebSocket: both sides' candidates are passed on as they appear.
+// Resolves when the camera has answered; throws NoSocket if the relay can't do WebSockets.
+class NoSocket extends Error {}
+let socketWorks = true;
+function handshakeLive(p, mySession) {
+  const key = localStorage.getItem("babycamKey");
+  if (!key) throw new AuthError();
+  const b64 = btoa(String.fromCharCode(...new TextEncoder().encode(key))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const ws = new WebSocket(RELAY.replace(/^http/, "ws").replace(/\/$/, "") + "/api/live", ["babycam", "key." + b64]);
+  const say = m => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); };
+  return new Promise((resolve, reject) => {
+    let opened = false, offering = false, answer = null;
+    const fail = e => { clearTimeout(timer); ws.close(); reject(e); };
+    let timer = setTimeout(() => fail(new NoSocket()), 6000);
+    const offer = async servers => {
+      if (offering) return;
+      offering = true;
+      p.setConfiguration({ iceServers: servers });
+      // Candidates only start after setLocalDescription; the offer has to go out before them.
+      const held = [];
+      let sent = false;
+      const pass = c => { if (sent) say({ type: "candidate", candidate: c }); else held.push(c); };
+      p.addEventListener("icecandidate", e => pass(e.candidate ? e.candidate.candidate : ""));
+      await p.setLocalDescription(await p.createOffer());
+      say({ type: "offer", sdp: bareSdp(p), session: mySession });
+      sent = true; held.forEach(pass);
+    };
+    ws.onopen = () => {
+      opened = true; mark("relay", p);
+      clearTimeout(timer); timer = setTimeout(() => fail(new Error("camera didn't answer")), 25000);
+      const known = savedIce();
+      if (known) offer(known).catch(fail);
+    };
+    ws.onmessage = e => {
+      const m = JSON.parse(e.data);
+      if (m.type === "ice") offer(saveIce(m.iceServers)).catch(fail);
+      else if (m.type === "ready") mark("Tuya", p);
+      else if (m.type === "answer") {
+        mark("answer", p);
+        answer = p.setRemoteDescription({ type: "answer", sdp: m.sdp });
+        answer.then(() => { clearTimeout(timer); resolve(); }, fail);
+      }
+      else if (m.type === "candidate") (answer || Promise.resolve()).then(() => addCandidate(p, m.candidate), () => {});
+      else if (m.type === "error") fail(new Error(m.error));
+    };
+    ws.onclose = () => fail(opened ? new Error("relay closed the connection") : new NoSocket());
+    // Once connected, a few more seconds let late candidates improve the route (direct instead of via TURN).
+    p.addEventListener("connectionstatechange", () => { if (p.connectionState !== "connecting") setTimeout(() => ws.close(), 3000); });
+    p.closeSocket = () => ws.close();
+  });
+}
+
+// The fallback over plain HTTP requests: collects everything first, so it takes longer.
+async function handshakeHttp(p, mySession) {
+  p.setConfiguration({ iceServers: savedIce() || saveIce((await api("ice")).iceServers) });
+  mark("relay", p);
+  const gathered = gather(p, 2500);
+  await p.setLocalDescription(await p.createOffer());
+  const candidates = await gathered;
+  const r = await api("offer", { sdp: bareSdp(p), candidates, session: mySession }, 25000);
+  if (p !== pc) return;
+  mark("answer", p);
+  await p.setRemoteDescription({ type: "answer", sdp: r.sdp });
+  for (const c of r.candidates || []) addCandidate(p, c);
 }
 function gather(p, ms) {  // collect our ICE candidates (at most `ms`) so the relay can send them in one go
   const out = [];
   return new Promise(res => {
     const done = () => { clearTimeout(t); res(out); };
-    const t = setTimeout(done, ms);
-    p.addEventListener("icecandidate", e => { if (e.candidate) { if (e.candidate.candidate) out.push(e.candidate.candidate); } else done(); });
+    let t = setTimeout(done, ms), relayed = false;
+    p.addEventListener("icecandidate", e => {
+      if (!e.candidate) return done();
+      if (e.candidate.candidate) out.push(e.candidate.candidate);
+      // A TURN candidate is the last kind to turn up, so don't wait long for more after it.
+      if (!relayed && / typ relay/.test(e.candidate.candidate)) { relayed = true; clearTimeout(t); t = setTimeout(done, 300); }
+    });
   });
 }
 function hangup() {
@@ -272,9 +356,11 @@ async function connect() {
   if (connecting) return;
   connecting = true;
   clearTimeout(retryTimer);
-  if (pc) { try { pc.close(); } catch (e) {} hangup(); }
+  if (pc) { try { pc.close(); if (pc.closeSocket) pc.closeSocket(); } catch (e) {} hangup(); }
+  gotFrame = false; stall = 0;
   try {
-    const p = pc = new RTCPeerConnection({ iceServers: await getIce() });
+    const p = pc = new RTCPeerConnection();
+    marks = [["start", performance.now()]];
     const ms = new MediaStream();
     // Tuya cameras want audio first. Audio is send+receive so Talk can send the mic later without renegotiating.
     const at = p.addTransceiver("audio", { direction: canTalk ? "sendrecv" : "recvonly" });
@@ -290,19 +376,18 @@ async function connect() {
     p.onconnectionstatechange = () => {
       if (p !== pc) return;
       led.classList.toggle("live", p.connectionState === "connected");
-      if (p.connectionState === "connected") { retryDelay = 1500; loadState(); }
+      if (p.connectionState === "connected") { mark("connected", p); retryDelay = 1500; loadState(); }
       if (p.connectionState === "failed" || p.connectionState === "disconnected") retry("Reconnecting…");
     };
-    const gathered = gather(p, 2500);
-    await p.setLocalDescription(await p.createOffer());
-    const candidates = await gathered;
-    const sdp = p.localDescription.sdp.replace(/\r\na=(candidate|end-of-candidates)[^\r\n]*/g, "");
     const mySession = session = Math.random().toString(36).slice(2, 10);
-    const r = await api("offer", { sdp, candidates, session: mySession }, 25000);
-    if (p !== pc) return;
-    await p.setRemoteDescription({ type: "answer", sdp: r.sdp });
-    const mid = p.getTransceivers()[0].mid || "0";
-    for (const c of r.candidates || []) p.addIceCandidate({ candidate: c, sdpMid: mid, sdpMLineIndex: 0 }).catch(() => {});
+    try {
+      if (!socketWorks) throw new NoSocket();
+      await handshakeLive(p, mySession);
+    } catch (e) {
+      if (!(e instanceof NoSocket)) throw e;
+      await handshakeHttp(p, mySession);
+      socketWorks = false;  // plain requests get through but the socket doesn't: don't try it again until reopened
+    }
   } catch (e) {
     console.error(e);
     if (e instanceof AuthError) { askKey(e.message); return; }
@@ -315,11 +400,13 @@ function retry(msg) {
   retryTimer = setTimeout(connect, retryDelay); retryDelay = Math.min(retryDelay * 2, 30000);
 }
 
-v.addEventListener("playing", () => setStatus(""));
+v.addEventListener("playing", () => { gotFrame = true; mark("picture", pc); setStatus(""); });
 v.addEventListener("pause", () => { if (!document.hidden) v.play().catch(() => {}); });
-setInterval(() => {  // watchdog: frames stopped while visible -> reconnect
+// Watchdog: frames stopped while visible -> reconnect. The first frame gets longer, because the camera
+// can take several seconds to send one, and reconnecting then would only start the wait again.
+setInterval(() => {
   if (document.hidden || connecting || !v.srcObject) return;
-  if (v.currentTime === lastT) { if (++stall >= 6) { stall = 0; retry("Reconnecting…"); } } else { stall = 0; lastT = v.currentTime; }
+  if (v.currentTime === lastT) { if (++stall >= (gotFrame ? 6 : 15)) { stall = 0; retry("Reconnecting…"); } } else { stall = 0; lastT = v.currentTime; }
 }, 1000);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;

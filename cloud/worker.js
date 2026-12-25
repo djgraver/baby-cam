@@ -1,4 +1,4 @@
-// Baby Cam relay (v15): a Cloudflare Worker that lets the phone app talk to the camera
+// Baby Cam relay (v26): a Cloudflare Worker that lets the phone app talk to the camera
 // through Tuya's cloud, with no computer at home.
 //
 // It holds the Tuya cloud-project secret (which must never be in the public web page),
@@ -14,9 +14,12 @@
 //   TUYA_REGION         eu | us | cn | in | weu | eus  (default eu = Central Europe)
 //   ALLOWED_ORIGIN      the web app's origin, e.g. https://djgraver.github.io
 //
-// Endpoints (all need the header  X-Key: <APP_KEY>):
+// Endpoints (all need the header  X-Key: <APP_KEY>, except /api/live):
+//   WS   /api/live      the video handshake, passed on message by message (see Tuya.live).
+//                       The passcode comes as a WebSocket subprotocol: "key." + base64url
 //   GET  /api/ice       -> { iceServers }                 Tuya's STUN/TURN servers
 //   POST /api/offer     { sdp, candidates[], session }   -> { sdp, candidates[] }
+//                       (/api/ice + /api/offer are the slower fallback for when WebSockets don't work)
 //   POST /api/hangup    { session }
 //   GET  /api/state     -> { night, light, temp, humidity, online }
 //   POST /api/night     { on }
@@ -56,6 +59,7 @@ export default {
       new Response(JSON.stringify(obj), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
     if (url.pathname === "/" ) return new Response("Baby Cam relay is running.", { headers: cors });
+    if (url.pathname === "/api/live") return live(request, env, ctx);
     if (!env.APP_KEY || !(await sameSecret(request.headers.get("X-Key") || "", env.APP_KEY)))
       return json({ error: "wrong passcode" }, 401);
 
@@ -83,6 +87,29 @@ export default {
     }
   },
 };
+
+// Browsers can't add headers to a WebSocket, so the passcode arrives in the subprotocol list
+// (not in the address, which could end up in logs).
+async function live(request, env, ctx) {
+  if (request.headers.get("Upgrade") !== "websocket") return new Response("WebSocket only", { status: 426 });
+  const offered = (request.headers.get("Sec-WebSocket-Protocol") || "").split(",").map(s => s.trim());
+  const key = fromBase64Url((offered.find(p => p.startsWith("key.")) || "").slice(4));
+  if (!env.APP_KEY || !(await sameSecret(key, env.APP_KEY))) return new Response("wrong passcode", { status: 401 });
+  const [client, ws] = Object.values(new WebSocketPair());
+  ws.accept();
+  const send = msg => { try { ws.send(JSON.stringify(msg)); } catch (e) {} };
+  ctx.waitUntil((async () => {
+    try { await new Tuya(env).live(ws, send); }
+    catch (e) { send({ type: "error", error: String(e && e.message || e) }); }
+    finally { try { ws.close(1000); } catch (e) {} }
+  })());
+  return new Response(null, { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": "babycam" } });
+}
+
+function fromBase64Url(s) {
+  try { return new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0))); }
+  catch (e) { return ""; }
+}
 
 function corsHeaders(request, env) {
   const origin = request.headers.get("Origin") || "";
@@ -142,8 +169,14 @@ class Tuya {
     return j.result;
   }
 
-  async token() {
+  // Calls made at the same time share one token request. (Shared within this request only:
+  // Workers can't wait on another request's network calls.)
+  token() {
     if (cache.token && Date.now() < cache.tokenExp) return cache.token;
+    return this.tokenCall ||= this.newToken().finally(() => { this.tokenCall = null; });
+  }
+
+  async newToken() {
     const r = await this.call("GET", "/v1.0/token?grant_type=1", undefined, { noToken: true });
     cache.token = r.access_token;
     cache.tokenExp = Date.now() + (r.expire_time - 120) * 1000;
@@ -151,9 +184,10 @@ class Tuya {
   }
 
   // The Tuya Smart app user who owns the camera (needed for the video calls).
-  async uid() {
-    if (!cache.uid) cache.uid = (await this.call("GET", `/v1.0/devices/${this.dev}`)).uid;
-    return cache.uid;
+  uid() {
+    if (cache.uid) return cache.uid;
+    return this.uidCall ||= this.call("GET", `/v1.0/devices/${this.dev}`)
+      .then(d => (cache.uid = d.uid)).finally(() => { this.uidCall = null; });
   }
 
   async webrtcConfig() {
@@ -168,36 +202,103 @@ class Tuya {
     return toIce(cfg.p2p_config && cfg.p2p_config.ices);
   }
 
-  // Send the phone's WebRTC offer to the camera and bring back its answer and candidates.
+  // The video handshake over a WebSocket. Everything that can overlap does: Tuya's broker is
+  // connected while the phone prepares its offer, and each piece is passed on as it appears.
+  //   phone -> relay: { type: "offer", sdp, session }, { type: "candidate", candidate } ("" = no more)
+  //   relay -> phone: { type: "ice", iceServers }, { type: "ready" }, { type: "answer", sdp },
+  //                   { type: "candidate", candidate }, { type: "error", error }
+  // The phone closes the socket once the video is connected.
+  async live(ws, send) {
+    let sig = null, gotOffer, gotAnswer, end;
+    const offer = new Promise(res => { gotOffer = res; });
+    const answered = new Promise(res => { gotAnswer = res; });
+    const closed = new Promise(res => { end = res; });
+    const early = [];  // the phone's candidates that arrive before its offer has been sent on
+    const pass = c => sig.send("candidate", 302, { mode: "webrtc", candidate: c ? "a=" + c : "" }).catch(() => {});
+    let offerSent = false, over = false;
+    ws.addEventListener("message", e => {
+      let m;
+      try { m = JSON.parse(e.data); } catch (err) { return; }
+      if (m.type === "offer" && m.sdp && m.session) gotOffer(m);
+      else if (m.type === "candidate") { if (offerSent) pass(m.candidate); else early.push(m.candidate); }
+    });
+    ws.addEventListener("close", end);
+    ws.addEventListener("error", end);
+
+    const handshake = async () => {
+      const cfgCall = this.webrtcConfig().then(cfg => {
+        send({ type: "ice", iceServers: toIce(cfg.p2p_config && cfg.p2p_config.ices) });
+        return cfg;
+      });
+      const openCall = (async () => {
+        const uid = await this.uid();
+        return this.mqtt(await this.hubConfig(uid), uid, m => {
+          if (m.type === "answer") gotAnswer();
+          send(m);
+        });
+      })();
+      openCall.then(s => { if (over) s.close(); else sig = s; }, () => {});
+      const [cfg] = await Promise.all([cfgCall, openCall]);
+      send({ type: "ready" });
+      const o = await offer;
+      sig.start(cfg, o.session);
+      const sent = this.sendOffer(sig, cfg, o.sdp);
+      offerSent = true;
+      early.splice(0).forEach(pass);
+      await sent;
+      await within(answered, 12000, "camera didn't send answer (is it online?)");
+      await closed;
+    };
+    try {
+      // The time limit covers a phone that goes away without closing the socket.
+      await within(Promise.race([handshake(), closed]), 45000, "handshake took too long");
+    } finally {
+      over = true;
+      if (sig) sig.close();
+    }
+  }
+
+  // Resolves once the broker has the offer. Messages stay in order, so candidates can follow at once.
+  sendOffer(sig, cfg, sdp, hd = true) {
+    return sig.send("offer", 302, {
+      // Tuya devices only accept an 8 KB message: drop the header-extension lines.
+      mode: "webrtc", sdp: sdp.replace(/\r\na=extmap[^\r\n]*/g, ""),
+      stream_type: hd ? 0 : 1,  // 0 = main stream (HD), 1 = sub stream (SD)
+      auth: cfg.auth, datachannel_enable: false, token: cfg.p2p_config && cfg.p2p_config.ices || [],
+    });
+  }
+
+  // The same handshake as one HTTP request: slower, because it has to wait for everything.
   async offer({ sdp, candidates = [], session, hd = true }) {
     if (!sdp || !session) throw new Error("missing sdp or session");
     const [cfg, uid] = await Promise.all([this.webrtcConfig(), this.uid()]);
-    const hub = await this.hubConfig(uid);
-    const mq = await this.mqtt(hub, cfg, uid, session);
+    const found = [];
+    let gotAnswer;
+    const answered = new Promise(res => { gotAnswer = res; });
+    const sig = await this.mqtt(await this.hubConfig(uid), uid, m => {
+      if (m.type === "answer") gotAnswer(m); else if (m.candidate) found.push(m.candidate);
+    });
     try {
-      const answer = mq.waitFor("answer", 12000);
-      // Tuya devices only accept an 8 KB message: drop the header-extension lines.
-      const shortSdp = sdp.replace(/\r\na=extmap[^\r\n]*/g, "");
-      // 0 = main stream (HD), 1 = sub stream (SD)
-      await mq.send("offer", 302, {
-        mode: "webrtc", sdp: shortSdp, stream_type: hd ? 0 : 1, auth: cfg.auth,
-        datachannel_enable: false, token: cfg.p2p_config && cfg.p2p_config.ices || [],
-      });
-      for (const c of candidates) await mq.send("candidate", 302, { mode: "webrtc", candidate: "a=" + c });
-      await mq.send("candidate", 302, { mode: "webrtc", candidate: "" });
-      const a = await answer;
+      sig.start(cfg, session);
+      await Promise.all([
+        this.sendOffer(sig, cfg, sdp, hd),
+        ...candidates.map(c => sig.send("candidate", 302, { mode: "webrtc", candidate: "a=" + c })),
+        sig.send("candidate", 302, { mode: "webrtc", candidate: "" }),
+      ]);
+      const a = await within(answered, 12000, "camera didn't send answer (is it online?)");
       await sleep(1200);  // the camera's candidates follow the answer
-      return { sdp: a.sdp, candidates: mq.candidates };
+      return { sdp: a.sdp, candidates: found };
     } finally {
-      mq.close();
+      sig.close();
     }
   }
 
   async hangup({ session }) {
     if (!session) return;
     const [cfg, uid] = await Promise.all([this.webrtcConfig(), this.uid()]);
-    const mq = await this.mqtt(await this.hubConfig(uid), cfg, uid, session);
-    try { await mq.send("disconnect", 302, { mode: "webrtc" }); } finally { mq.close(); }
+    const sig = await this.mqtt(await this.hubConfig(uid), uid, () => {});
+    sig.start(cfg, session);
+    try { await sig.send("disconnect", 302, { mode: "webrtc" }); } finally { sig.close(); }
   }
 
   async hubConfig(uid) {
@@ -206,32 +307,31 @@ class Tuya {
     });
   }
 
-  async mqtt(hub, cfg, uid, session) {
-    const pub = hub.sink_topic.ipc.replace("moto_id", cfg.moto_id).replace("{device_id}", this.dev);
+  // Connects to Tuya's broker. onSignal gets the camera's { type: "answer", sdp } and
+  // { type: "candidate", candidate }. Call start() before the first send().
+  async mqtt(hub, uid, onSignal) {
     const sub = hub.source_topic.ipc;
     const from = sub.split("/")[3] || uid;
     const client = await Mqtt.open(hub.url, hub.client_id, hub.username, hub.password);
-    await client.subscribe(sub);
-    const waiters = {}, candidates = [];
+    let pub, moto, session = null;
     client.onMessage = (topic, payload) => {
       let m;
       try { m = JSON.parse(new TextDecoder().decode(payload)); } catch (e) { return; }
-      const h = m && m.data && m.data.header;
-      if (!h || h.sessionid !== session) return;
-      const msg = m.data.msg || {};
-      if (h.type === "candidate" && msg.candidate)
-        candidates.push(msg.candidate.replace(/^a=/, "").replace(/\r\n$/, ""));
-      if (waiters[h.type]) waiters[h.type](msg);
+      const h = m && m.data && m.data.header, msg = m && m.data && m.data.msg || {};
+      if (!h || !session || h.sessionid !== session) return;
+      if (h.type === "answer") onSignal({ type: "answer", sdp: msg.sdp });
+      else if (h.type === "candidate" && msg.candidate)
+        onSignal({ type: "candidate", candidate: msg.candidate.replace(/^a=/, "").replace(/\r\n$/, "") });
     };
+    try { await client.subscribe(sub); } catch (e) { client.close(); throw e; }
     return {
-      candidates,
-      waitFor: (type, ms) => new Promise((res, rej) => {
-        const t = setTimeout(() => rej(new Error(`camera didn't send ${type} (is it online?)`)), ms);
-        waiters[type] = msg => { clearTimeout(t); res(msg); };
-      }),
+      start: (cfg, sessionId) => {
+        moto = cfg.moto_id; session = sessionId;
+        pub = hub.sink_topic.ipc.replace("moto_id", moto).replace("{device_id}", this.dev);
+      },
       send: (type, protocol, msg) => client.publish(pub, JSON.stringify({
         protocol, pv: "2.2", t: Math.floor(Date.now() / 1000),
-        data: { header: { type, from, to: this.dev, sub_dev_id: "", sessionid: session, moto_id: cfg.moto_id, tid: "" }, msg },
+        data: { header: { type, from, to: this.dev, sub_dev_id: "", sessionid: session, moto_id: moto, tid: "" }, msg },
       })),
       close: () => client.close(),
     };
@@ -300,6 +400,11 @@ async function hmacHex(secret, text) {
 }
 function hex(buf) { return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join(""); }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+function within(promise, ms, message) {
+  let t;
+  return Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(message)), ms); })])
+    .finally(() => clearTimeout(t));
+}
 
 // ---------------------------------------------------------------------------------------
 // Minimal MQTT 3.1.1 client over a TLS socket (just enough for Tuya's signalling)
