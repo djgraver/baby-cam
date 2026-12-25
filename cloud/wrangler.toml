@@ -3,7 +3,9 @@
 name = "baby-cam"
 main = "worker.js"
 compatibility_date = "2026-12-01"
+keep_vars = true   # TUYA_REGION and ALLOWED_ORIGIN are set in the dashboard (see the README); deploying keeps them
 
-[vars]
-TUYA_REGION = "eu"                          # Central Europe; see the README if your project uses another data center
-ALLOWED_ORIGIN = "https://djgraver.github.io"
+# Run next to Tuya's Central Europe servers (AWS Frankfurt) instead of next to the phone. The relay
+# makes about ten round trips to Tuya per video start, and only a few to the phone.
+[placement]
+region = "aws:eu-central-1"

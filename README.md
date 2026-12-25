@@ -1,4 +1,4 @@
-# Baby Cam (v25, cloud)
+# Baby Cam (v26, cloud)
 
 A one-screen phone app for the Maxi-Cosi CS09S. It shows live video and has sound on/off, hold-to-talk, the front light on/off, night mode on/off, pan/tilt (hold an arrow to move) and the room temperature and humidity. It works at home and away, and needs **no computer at home**.
 
@@ -70,6 +70,16 @@ npx wrangler secret put TUYA_DEVICE_ID
 npx wrangler secret put APP_KEY
 ```
 
+Then add `TUYA_REGION` and `ALLOWED_ORIGIN` in the dashboard as in step 4.
+
+**Updating the relay** after a change to `cloud/`:
+
+```
+cd ~/baby-cam && git pull && cd cloud && npx wrangler deploy
+```
+
+This keeps your variables and secrets. It's better than pasting the code into the dashboard, because it also applies the `[placement]` setting in `wrangler.toml`, which runs the relay next to Tuya's servers in Frankfurt. The dashboard has no field for that, and video starts noticeably slower without it.
+
 ### 3. Point the app at the relay
 
 Set `RELAY` near the top of the script in `index.html` to the worker's address and push to main. GitHub Pages then serves the app at https://djgraver.github.io/baby-cam/.
@@ -92,6 +102,7 @@ The app always shows in landscape: hold the phone sideways. If your phone is upr
 - **Talk:** hold to speak through the camera.
 - **D-pad:** hold an arrow to move the camera, release to stop (it stops by itself after 4 seconds).
 - **Palette button** (next to the LCD): cycles through four colour skins, Classic, Midnight, Lagoon and Sweetheart. Each phone remembers its choice.
+- **Version** (top right of the picture): tap it to see how long each step of the last video start took.
 - **LCD:** room temperature and humidity, as last reported by the camera. The backlight turns teal below 16 °C and orange at 26 °C and up (`TOO_COLD` and `TOO_HOT` in `index.html`).
 
 ## Limits
