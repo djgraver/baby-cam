@@ -161,7 +161,7 @@
 <body>
 <div id="app">
   <div id="screen">
-    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span id="ver">LIVE · v26</span></div>
+    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span id="ver">LIVE · v27</span></div>
     <div id="view">
       <video id="v" autoplay playsinline muted></video>
       <div id="status">Connecting…</div>
@@ -207,7 +207,7 @@ const RELAY = "https://baby-cam.djgraver.workers.dev";
 
 const $ = id => document.getElementById(id);
 const v = $("v"), statusEl = $("status"), led = $("led");
-let pc = null, session = null, connecting = false, retryTimer = null, retryDelay = 1500, lastT = -1, stall = 0, gotFrame = false;
+let pc = null, session = null, connecting = false, startedAt = 0, retryTimer = null, retryDelay = 1500, lastFrames = -1, stall = 0, gotFrame = false;
 let audioSender = null, micTrack = null;
 
 function setStatus(t) { statusEl.textContent = t || ""; statusEl.classList.toggle("hide", !t); }
@@ -272,7 +272,7 @@ const addCandidate = (p, c) => p.addIceCandidate({ candidate: c, sdpMid: p.getTr
 // The handshake over a WebSocket: both sides' candidates are passed on as they appear.
 // Resolves when the camera has answered; throws NoSocket if the relay can't do WebSockets.
 class NoSocket extends Error {}
-let socketWorks = true;
+let socketWorks = true, socketSeen = false;
 function handshakeLive(p, mySession) {
   const key = localStorage.getItem("babycamKey");
   if (!key) throw new AuthError();
@@ -282,7 +282,9 @@ function handshakeLive(p, mySession) {
   return new Promise((resolve, reject) => {
     let opened = false, offering = false, answer = null;
     const fail = e => { clearTimeout(timer); ws.close(); reject(e); };
-    let timer = setTimeout(() => fail(new NoSocket()), 6000);
+    // Only a relay we have never reached this way gets the fallback. Otherwise it's just a bad connection.
+    const noSocket = () => socketSeen ? new Error("can't reach the relay") : new NoSocket();
+    let timer = setTimeout(() => fail(noSocket()), socketSeen ? 4000 : 6000);
     const offer = async servers => {
       if (offering) return;
       offering = true;
@@ -297,7 +299,7 @@ function handshakeLive(p, mySession) {
       sent = true; held.forEach(pass);
     };
     ws.onopen = () => {
-      opened = true; mark("relay", p);
+      opened = socketSeen = true; mark("relay", p);
       clearTimeout(timer); timer = setTimeout(() => fail(new Error("camera didn't answer")), 25000);
       const known = savedIce();
       if (known) offer(known).catch(fail);
@@ -314,7 +316,7 @@ function handshakeLive(p, mySession) {
       else if (m.type === "candidate") (answer || Promise.resolve()).then(() => addCandidate(p, m.candidate), () => {});
       else if (m.type === "error") fail(new Error(m.error));
     };
-    ws.onclose = () => fail(opened ? new Error("relay closed the connection") : new NoSocket());
+    ws.onclose = () => fail(opened ? new Error("relay closed the connection") : noSocket());
     // Once connected, a few more seconds let late candidates improve the route (direct instead of via TURN).
     p.addEventListener("connectionstatechange", () => { if (p.connectionState !== "connecting") setTimeout(() => ws.close(), 3000); });
     p.closeSocket = () => ws.close();
@@ -352,16 +354,21 @@ function hangup() {
   api("hangup", { session }, 3000, { keepalive: true }).catch(() => {});
   session = null;
 }
-async function connect() {
-  if (connecting) return;
-  connecting = true;
+// `restart` drops an attempt that is still running; its leftovers notice that `pc` has changed and stop.
+async function connect(restart) {
+  if (connecting && restart !== true) return;
+  connecting = true; startedAt = Date.now();
   clearTimeout(retryTimer);
-  if (pc) { try { pc.close(); if (pc.closeSocket) pc.closeSocket(); } catch (e) {} hangup(); }
-  gotFrame = false; stall = 0;
+  if (pc) {
+    try { pc.close(); if (pc.closeSocket) pc.closeSocket(); } catch (e) {}
+    // After a restart the old connection is dead or dying already, and the camera drops it by itself.
+    if (restart === true) session = null; else hangup();
+  }
+  gotFrame = false; stall = 0; lastFrames = -1;
+  const p = pc = new RTCPeerConnection();
   try {
-    const p = pc = new RTCPeerConnection();
     marks = [["start", performance.now()]];
-    const ms = new MediaStream();
+    const ms = p.stream = new MediaStream();
     // Tuya cameras want audio first. Audio is send+receive so Talk can send the mic later without renegotiating.
     const at = p.addTransceiver("audio", { direction: canTalk ? "sendrecv" : "recvonly" });
     audioSender = at.sender;
@@ -384,36 +391,71 @@ async function connect() {
       if (!socketWorks) throw new NoSocket();
       await handshakeLive(p, mySession);
     } catch (e) {
-      if (!(e instanceof NoSocket)) throw e;
+      if (p !== pc || !(e instanceof NoSocket)) throw e;
       await handshakeHttp(p, mySession);
-      socketWorks = false;  // plain requests get through but the socket doesn't: don't try it again until reopened
+      if (p === pc) socketWorks = false;  // plain requests get through but the socket doesn't: don't try it again until reopened
     }
   } catch (e) {
+    if (p !== pc) return;
     console.error(e);
     if (e instanceof AuthError) { askKey(e.message); return; }
     retry(navigator.onLine === false ? "Offline · waiting for a connection…" : "Camera unavailable · retrying…");
-  } finally { connecting = false; }
+  } finally { if (p === pc) connecting = false; }
 }
 // Back off up to 30 s so an offline camera doesn't use up the Tuya cloud allowance.
 function retry(msg) {
   setStatus(msg); led.classList.remove("live"); clearTimeout(retryTimer);
-  retryTimer = setTimeout(connect, retryDelay); retryDelay = Math.min(retryDelay * 2, 30000);
+  retryTimer = setTimeout(() => connect(), retryDelay); retryDelay = Math.min(retryDelay * 2, 30000);
 }
 
-v.addEventListener("playing", () => { gotFrame = true; mark("picture", pc); setStatus(""); });
+v.addEventListener("playing", () => {
+  if (!pc || v.srcObject !== pc.stream) return;  // still the picture from before a reconnect
+  gotFrame = true; mark("picture", pc); setStatus("");
+});
 v.addEventListener("pause", () => { if (!document.hidden) v.play().catch(() => {}); });
+// How many video frames have arrived ("framesReceived") or been shown ("framesDecoded").
+// (The player's own clock is no use here: it keeps running when the video stops.)
+async function frames(p, what) {
+  let n = 0;
+  try { (await p.getStats()).forEach(r => { if (r.type === "inbound-rtp" && r.kind === "video") n = r[what] || 0; }); } catch (e) {}
+  return n;
+}
 // Watchdog: frames stopped while visible -> reconnect. The first frame gets longer, because the camera
 // can take several seconds to send one, and reconnecting then would only start the wait again.
-setInterval(() => {
-  if (document.hidden || connecting || !v.srcObject) return;
-  if (v.currentTime === lastT) { if (++stall >= (gotFrame ? 6 : 15)) { stall = 0; retry("Reconnecting…"); } } else { stall = 0; lastT = v.currentTime; }
+setInterval(async () => {
+  const p = pc;
+  if (document.hidden || connecting || !p || v.srcObject !== p.stream) return;
+  if (p.connectionState === "failed" || p.connectionState === "disconnected") return;  // already being retried
+  const n = await frames(p, "framesDecoded");
+  if (p !== pc || document.hidden) return;
+  if (n !== lastFrames) { stall = 0; lastFrames = n; }
+  else if (++stall >= (gotFrame ? 6 : 15)) { stall = 0; setStatus("Reconnecting…"); connect(true); }
 }, 1000);
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) return;
-  if (!pc || pc.connectionState !== "connected") connect(); else v.play().catch(() => {});
-  loadState();
-});
-addEventListener("online", () => { if (!pc || pc.connectionState !== "connected") connect(); });
+
+// Back in the app, or back online. Phones pause apps in the background, so the connection may be dead
+// while it still says "connected", and an attempt from back then may be stuck. Keep the connection only
+// if new frames really arrive; otherwise start over at once, as if the app had just been opened.
+const pause = ms => new Promise(res => setTimeout(res, ms));
+async function wake() {
+  if (!localStorage.getItem("babycamKey")) return;
+  const p = pc;
+  socketWorks = true; retryDelay = 500;  // the network can need a moment, so retry quickly at first
+  if (p && p.connectionState === "connected") {
+    v.play().catch(() => {});
+    await pause(300);  // skip what was still queued from before the pause
+    const before = await frames(p, "framesReceived");
+    for (let i = 0; i < 9 && p === pc && p.connectionState === "connected"; i++) {
+      await pause(100);
+      if (await frames(p, "framesReceived") > before) { stall = 0; return; }
+    }
+  }
+  if (p !== pc) return;  // something else reconnected already
+  if (connecting && Date.now() - startedAt < 1000) return;  // only just started
+  setStatus("Reconnecting…"); led.classList.remove("live");
+  connect(true);
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { wake(); loadState(); } });
+addEventListener("online", wake);
 addEventListener("pagehide", hangup);
 
 // ---------- Sound: always starts on; Mute lights up only when you mute ----------
