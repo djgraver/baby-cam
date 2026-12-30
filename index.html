@@ -73,7 +73,10 @@
   #led{width:8px;height:8px;border-radius:50%;background:var(--off);box-shadow:0 0 6px var(--off);flex:none}
   #led.live{background:var(--live);box-shadow:0 0 8px var(--live)}
   #view{position:relative;flex:1;min-height:0;background:#000;border-radius:3px 3px 24px 3px;overflow:hidden}
-  video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+  video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;transform-origin:0 0}
+  #view{touch-action:none}
+  #zoom{position:absolute;left:8px;bottom:8px;display:none;background:rgba(0,0,0,.6);color:#fff;border:0;border-radius:14px;
+    padding:7px 12px;font:700 12px system-ui,sans-serif}
   #status{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#ddd;font-size:13px;
     padding:8px 14px;border-radius:16px;background:rgba(0,0,0,.6);text-align:center;max-width:80%;transition:opacity .2s;pointer-events:none}
   #status.hide{opacity:0}
@@ -161,10 +164,11 @@
 <body>
 <div id="app">
   <div id="screen">
-    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span id="ver">LIVE · v27</span></div>
+    <div id="bar"><span id="led"></span><span>BABY CAM</span><span class="line"></span><span id="ver">LIVE · v28</span></div>
     <div id="view">
       <video id="v" autoplay playsinline muted></video>
       <div id="status">Connecting…</div>
+      <button id="zoom" aria-label="Show the whole picture"></button>
       <button id="update">Update ready · tap</button>
       <form id="key"><p></p><input type="password" autocomplete="current-password" enterkeyhint="go" aria-label="Passcode"><button>OK</button></form>
     </div>
@@ -582,26 +586,117 @@ async function loadState(tries = 4) {
 }
 setInterval(() => { if (!document.hidden) loadState(); }, 60000);
 
-// ---------- D-pad: hold to move, release to stop ----------
-// Commands go one after another so a quick tap's "stop" can't overtake its "move".
-let ptzQueue = Promise.resolve();
-function ptz(dir) {
-  ptzQueue = ptzQueue.then(() => api("ptz", { dir }, 6000, { keepalive: true })).catch(() => {});
-  return ptzQueue;
+// ---------- D-pad: a press moves one short step; keep holding to keep moving ----------
+const PTZ_STEP_MS = 250;   // how long the camera moves for one press: lower = shorter
+const PTZ_HOLD_MS = 700;   // held this long: move on until release
+const PTZ_MAX_MS = 4000;   // safety stop, like the old home helper
+let ptzMove = 0;
+const ptz = dir => api("ptz", { dir }, 6000, { keepalive: true }).then(() => true, () => false);
+// Starts moving and returns the function that stops it. "Stop" doesn't wait for the relay's reply to
+// "move", because the camera would keep turning for that whole round trip.
+function startMove(dir) {
+  const id = ++ptzMove;
+  let replied = false, stopped = false;
+  const moving = ptz(dir).then(() => { replied = true; });
+  return async () => {
+    if (stopped) return;
+    stopped = true;
+    const inOrder = replied;
+    const [ok] = await Promise.all([ptz("stop"), moving]);
+    // The stop may have failed or overtaken the move, so repeat it, unless a newer move has begun.
+    for (let i = 0, sure = ok && inOrder; !sure && i < 3 && id === ptzMove; i++) sure = await ptz("stop");
+  };
 }
-const PTZ_MAX_MS = 4000;  // safety stop, like the old home helper
 document.querySelectorAll("#pad button").forEach(b => {
-  let held = false, safety = null;
-  const stop = () => { if (!held) return; held = false; clearTimeout(safety); b.classList.remove("held"); ptz("stop"); };
+  let held = false, moveOn = false, timers = [], stopMove = null;
+  const release = () => {
+    if (!held) return;
+    held = false; b.classList.remove("held");
+    timers.slice(1).forEach(clearTimeout);  // the first timer ends the step, also after a quick tap
+    if (moveOn) stopMove();
+  };
   b.addEventListener("pointerdown", e => {
     e.preventDefault(); b.setPointerCapture(e.pointerId);
-    held = true; b.classList.add("held");
+    if (held) return;
+    timers.forEach(clearTimeout); if (stopMove) stopMove();
+    held = true; moveOn = false; b.classList.add("held");
     if (navigator.vibrate) navigator.vibrate(10);
-    ptz(b.dataset.d);
-    safety = setTimeout(stop, PTZ_MAX_MS);
+    const step = stopMove = startMove(b.dataset.d);
+    timers = [
+      setTimeout(step, PTZ_STEP_MS),
+      setTimeout(() => { moveOn = true; stopMove = startMove(b.dataset.d); }, PTZ_HOLD_MS),
+      setTimeout(release, PTZ_MAX_MS),
+    ];
   });
-  ["pointerup", "pointercancel", "lostpointercapture"].forEach(ev => b.addEventListener(ev, stop));
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach(ev => b.addEventListener(ev, release));
 });
+
+// ---------- Zoom: pinch the picture, drag to look around, double-tap to zoom in or back out ----------
+// This enlarges the picture on the phone; the camera itself has no zoom.
+const view = $("view"), zoomBtn = $("zoom"), ZOOM_MAX = 5;
+const zoom = { k: 1, x: 0, y: 0 };
+function showZoom() {
+  const w = view.clientWidth, h = view.clientHeight;
+  // Keep the picture (without its black borders) filling the screen, or centred where it's smaller.
+  const fitted = v.videoWidth ? Math.min(w / v.videoWidth, h / v.videoHeight) : 0;
+  const keep = (pos, size, pic) => {
+    const border = (size - pic) / 2 * zoom.k, big = pic * zoom.k;
+    return big <= size ? (size - size * zoom.k) / 2 : Math.min(-border, Math.max(size - big - border, pos));
+  };
+  zoom.x = keep(zoom.x, w, fitted ? v.videoWidth * fitted : w);
+  zoom.y = keep(zoom.y, h, fitted ? v.videoHeight * fitted : h);
+  v.style.transform = zoom.k > 1 ? `translate(${zoom.x}px,${zoom.y}px) scale(${zoom.k})` : "";
+  zoomBtn.style.display = zoom.k > 1 ? "block" : "none";
+  zoomBtn.textContent = zoom.k.toFixed(1) + "× · reset";
+}
+// Zoom to `k` while the picture point under `from` moves to `to`.
+function zoomTo(k, from, to = from) {
+  k = Math.min(ZOOM_MAX, Math.max(1, k));
+  if (k < 1.05) k = 1;
+  zoom.x = to.x - (from.x - zoom.x) * k / zoom.k;
+  zoom.y = to.y - (from.y - zoom.y) * k / zoom.k;
+  zoom.k = k; showZoom();
+}
+// A touch in the picture's own coordinates; with the phone upright the console is turned by 90°.
+function viewPoint(e) {
+  const r = view.getBoundingClientRect();
+  return document.documentElement.classList.contains("portrait")
+    ? { x: e.clientY - r.top, y: r.right - e.clientX } : { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+const fingers = new Map();
+const between = () => {
+  const [a, b = a] = fingers.values();
+  return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
+};
+let tapStart = null, lastTap = null;
+const near = (a, b, ms) => a && b && b.t - a.t < ms && Math.hypot(a.x - b.x, a.y - b.y) < 30;
+view.addEventListener("pointerdown", e => {
+  if (e.target.closest("button,form") || fingers.size === 2) return;
+  view.setPointerCapture(e.pointerId);
+  fingers.set(e.pointerId, viewPoint(e));
+  tapStart = fingers.size === 1 ? { ...viewPoint(e), t: e.timeStamp } : null;
+  if (fingers.size > 1) lastTap = null;
+});
+view.addEventListener("pointermove", e => {
+  if (!fingers.has(e.pointerId)) return;
+  const was = between();
+  fingers.set(e.pointerId, viewPoint(e));
+  const now = between();
+  if (fingers.size === 2) zoomTo(zoom.k * now.d / Math.max(was.d, 1), was, now);
+  else if (zoom.k > 1) zoomTo(zoom.k, was, now);
+});
+view.addEventListener("pointerup", e => {
+  if (!fingers.delete(e.pointerId)) return;
+  const tap = { ...viewPoint(e), t: e.timeStamp };
+  if (!near(tapStart, tap, 300)) { lastTap = null; return; }
+  if (near(lastTap, tap, 400)) { zoomTo(zoom.k > 1 ? 1 : 2.5, tap); lastTap = null; }
+  else lastTap = tap;
+});
+["pointercancel", "lostpointercapture"].forEach(ev => view.addEventListener(ev, e => fingers.delete(e.pointerId)));
+zoomBtn.addEventListener("click", () => zoomTo(1, { x: 0, y: 0 }));
+v.addEventListener("resize", showZoom);
+new ResizeObserver(showZoom).observe(view);
+document.addEventListener("gesturestart", e => e.preventDefault());  // iPhone: don't zoom the page itself
 document.addEventListener("contextmenu", e => e.preventDefault());
 
 // ---------- Fit the screen ----------

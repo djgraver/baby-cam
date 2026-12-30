@@ -1,6 +1,6 @@
-# Baby Cam (v27, cloud)
+# Baby Cam (v28, cloud)
 
-A one-screen phone app for the Maxi-Cosi CS09S. It shows live video and has sound on/off, hold-to-talk, the front light on/off, night mode on/off, pan/tilt (hold an arrow to move) and the room temperature and humidity. It works at home and away, and needs **no computer at home**.
+A one-screen phone app for the Maxi-Cosi CS09S. It shows live video and has sound on/off, hold-to-talk, the front light on/off, night mode on/off, pan/tilt, pinch zoom and the room temperature and humidity. It works at home and away, and needs **no computer at home**.
 
 ```
 phone app (GitHub Pages, https) ──handshake, buttons──▶ relay (Cloudflare Worker, free) ──signed calls──▶ Tuya cloud ──▶ camera
@@ -100,7 +100,8 @@ The app always shows in landscape: hold the phone sideways. If your phone is upr
 - **Mute:** sound is always on when the app opens (it starts with your first tap, as browsers require); Mute lights up while muted.
 - **Light:** turns the camera's front status light on or off; it lights up when on.
 - **Talk:** hold to speak through the camera.
-- **D-pad:** hold an arrow to move the camera, release to stop (it stops by itself after 4 seconds).
+- **D-pad:** press an arrow to move the camera one short step (`PTZ_STEP_MS` in `index.html`). Keep holding to keep moving until you release; it stops by itself after 4 seconds.
+- **Zoom:** pinch the picture to zoom in up to 5×, drag to look around, and double-tap (or tap the zoom label) to go back. This enlarges the picture on the phone; the camera has no zoom of its own.
 - **Palette button** (next to the LCD): cycles through four colour skins, Classic, Midnight, Lagoon and Sweetheart. Each phone remembers its choice.
 - **Version** (top right of the picture): tap it to see how long each step of the last video start took.
 - **LCD:** room temperature and humidity, as last reported by the camera. The backlight turns teal below 16 °C and orange at 26 °C and up (`TOO_COLD` and `TOO_HOT` in `index.html`).
